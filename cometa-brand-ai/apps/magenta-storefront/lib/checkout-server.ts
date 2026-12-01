@@ -3,7 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import Stripe from "stripe";
 import { createHash } from "node:crypto";
 import {paymentAvailability} from './payment-availability';
-import {storeStripeRuntime,assertStoreAccount} from '../../../packages/own-storefront/stripe-runtime';
+import {storeStripeRuntime,assertStoreAccount,hasStoreConnectWebhook} from '../../../packages/own-storefront/stripe-runtime';
 export {storeStripeRuntime} from '../../../packages/own-storefront/stripe-runtime';
 export function stripePayments(){return new Stripe(storeStripeRuntime().key,{maxNetworkRetries:2,timeout:20000});}
 import type { BagLine } from "../../../packages/own-storefront/bag";
@@ -35,7 +35,7 @@ export async function quoteCart(lines: BagLine[], owner: string, contact?: Conta
   const cart = result.data as CartQuote & { configurationReady: boolean };
   const blockers: string[] = [];
   if (!cart.configurationReady) blockers.push("Falta aprobar sucursal, moneda y política comercial de esta tienda.");
-  if (cart.items.some(i => !i.available)) blockers.push("Hay variantes sin existencias suficientes en la sucursal de envío.");
+  if (cart.items.some(i => i.available === false)) blockers.push("Hay variantes sin existencias suficientes en la sucursal de envío.");
   let shipping: { id: string; amount_cents: number; currency: string } | null = null;
   if (contact && cart.configurationReady) {
     // Modular boundary for a future verified provider adapter. Never use COMU local test rates.
@@ -52,7 +52,8 @@ export async function operationQuote(lines:BagLine[],owner:string,contact?:Conta
  const result=contact?await db.rpc('store_quote_m7',{p_brand:slug,p_owner:owner,p_lines:lines,p_contact:contact,p_delivery:delivery,p_method:method,p_hash:shippingRequestHash(lines,contact)}):await db.rpc('store_cart_m7',{p_brand:slug,p_lines:lines});
  if(result.error||!result.data)throw Error(result.error?.message.includes('OUTSIDE_COVERAGE')?'Tu dirección está fuera de la cobertura configurada.':'No se pudo cotizar. Revisa disponibilidad, entrega y métodos habilitados.');
  const cart=result.data as CartQuote,blockers:string[]=[];
- if(cart.items.some(i=>!i.available))blockers.push('Hay variantes sin existencias suficientes en la sucursal.');
+ if(cart.items.some(i=>i.available===null))blockers.push('La disponibilidad de esta tienda aún no está configurada.');
+ if(cart.items.some(i=>i.available===false))blockers.push('Hay variantes sin existencias suficientes en la sucursal.');
  if(!contact)blockers.push('Completa tus datos y revisa la entrega.');
  if(method==='STRIPE'){const payment=await paymentAvailability(cart.brandId);if(!payment.ready)blockers.push(payment.message);}
  return {...cart,shippingCents:cart.shippingCents??null,totalCents:cart.totalCents??null,quoteId:cart.quoteId??null,ready:blockers.length===0,blockers};
@@ -88,7 +89,7 @@ export async function payOrder(o: StoreOrder) {
    const binding=await db.from('store_payment_accounts').select('stripe_account_id,active').eq('brand_id',o.brand_id).eq('mode',runtime.mode).eq('stripe_account_id',o.stripe_account_ref).maybeSingle();
    if(binding.error||!binding.data?.active)throw Error('STORE_STRIPE_ACCOUNT_MISMATCH');
    const merchant=await stripe.accounts.retrieve(o.stripe_account_ref);assertStoreAccount(merchant,o.brand_id,runtime.mode);
-   if(!merchant.charges_enabled||!merchant.payouts_enabled||!merchant.details_submitted||!runtime.connectWebhook)throw Error('STORE_MERCHANT_NOT_READY');stripeAccount=merchant.id;
+   if(!merchant.charges_enabled||!merchant.payouts_enabled||!merchant.details_submitted||!hasStoreConnectWebhook(runtime.connectWebhook))throw Error('STORE_MERCHANT_NOT_READY');stripeAccount=merchant.id;
   }
   // Stable provider payload/key permits recovery after a response is lost.
   const session = o.stripe_session_id ? await stripe.checkout.sessions.retrieve(o.stripe_session_id,{}, {stripeAccount}) : await stripe.checkout.sessions.create({

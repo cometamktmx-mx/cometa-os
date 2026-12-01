@@ -26,7 +26,7 @@ export function StoreHome({ appearance: a, products, mediaBase, children, editor
   });
   const link = (url: string) => !!url && safeLink(url) && (!url.startsWith("#") || visible.some(s => "#" + sectionId(s) === url));
   const card = (p: ProductCard) => <article className="mag-product" key={p.id}>
-    <a href={productHref(p.id)} className="mag-product-image">{p.image ? renderPhoto(p.image, p.name) : <span>{a.name || "Producto"}</span>}{p.soldOut && <small>Agotado</small>}</a>
+    <a href={productHref(p.id)} className="mag-product-image">{p.image ? renderPhoto(p.image, p.name) : <span>{a.name || "Producto"}</span>}{p.soldOut !== false && <small>{p.soldOut === null ? "Disponibilidad por confirmar" : "Agotado"}</small>}</a>
     <h3><a href={productHref(p.id)}>{p.name}</a></h3>{p.price !== null && p.currency && <p>{new Intl.NumberFormat("es-MX", { style: "currency", currency: p.currency }).format(p.price)}</p>}
   </article>;
   const render = (s: Section) => {

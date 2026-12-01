@@ -1,7 +1,7 @@
 import { uuidPattern } from "./product-contract";
 import type { BagLine } from "./bag";
 export type Contact = { email: string; name: string; phone: string; line1: string; line2: string; city: string; state: string; postalCode: string; country: string };
-export type CartQuote = { brandId: string; currency: string; items: { productId: string; variantId: string; name: string; variantName: string; quantity: number; unitCents: number; totalCents: number; available: boolean }[]; subtotalCents: number; discountCents: number | null; shippingCents: number | null; totalCents: number | null; quoteId: string | null; ready: boolean; blockers: string[] };
+export type CartQuote = { brandId: string; currency: string; items: { productId: string; variantId: string; name: string; variantName: string; quantity: number; unitCents: number; totalCents: number; available: boolean | null }[]; subtotalCents: number; discountCents: number | null; shippingCents: number | null; totalCents: number | null; quoteId: string | null; ready: boolean; blockers: string[] };
 export const emptyContact = (): Contact => ({ email: "", name: "", phone: "", line1: "", line2: "", city: "", state: "", postalCode: "", country: "" });
 export function checkoutLines(value: unknown): BagLine[] {
   if (!Array.isArray(value) || !value.length || value.length > 100) throw Error("Revisa tu bolsa.");

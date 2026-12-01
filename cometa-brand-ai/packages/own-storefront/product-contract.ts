@@ -16,7 +16,7 @@ export function parseProductConfig(value: unknown): ProductConfig {
   const label = (x: unknown) => typeof x === "string" && x.trim().length > 0 && x.length <= 80 ? x.trim() : fail();
   return { blocks, gap: Number(o.gap), gallery: o.gallery as ProductConfig["gallery"], fit: o.fit as ProductConfig["fit"], sticky: o.sticky, buyText: label(o.buyText), guideText: label(o.guideText), relatedText: label(o.relatedText) };
 }
-export type PublicVariant = { id: string; name: string; price: number; available: boolean; options: Record<string, string> };
+export type PublicVariant = { id: string; name: string; price: number; available: boolean | null; options: Record<string, string> };
 export type PublicProduct = { id: string; brandId: string; name: string; currency: string | null; content: WebContent; variants: PublicVariant[]; related: ProductCard[] };
 export const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export function productHref(id: string, color = "", variant = "", size = "") { const q = new URLSearchParams(); if (color) q.set("color", color); if (variant) q.set("variant", variant); if (size) q.set("size", size); return `/productos/${encodeURIComponent(id)}${q.size ? "?" + q : ""}`; }
