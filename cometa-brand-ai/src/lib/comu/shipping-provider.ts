@@ -1,3 +1,5 @@
+import { isMagentaLaunchPreview } from "./magenta-preview-isolation";
+
 export type ShipmentRequest = { orderId: string; destination: Record<string, unknown> | null; package: { weightKg: number; lengthCm: number; widthCm: number; heightCm: number }; providerRateId?: string };
 export type ShipmentResult = { provider: string; providerShipmentId: string; trackingNumber: string; carrier: string; labelUrl: string | null };
 
@@ -42,7 +44,7 @@ export class LocalTestShippingProvider implements ShippingProvider {
 export class SkydropxShippingProvider implements ShippingProvider {
   private readonly baseUrl = process.env.SKYDROPX_ENV === "production" ? "https://api-pro.skydropx.com" : "https://sb-pro.skydropx.com";
   private token: { value: string; expiresAt: number } | null = null;
-  private async accessToken() { if (this.token && this.token.expiresAt > Date.now()+30_000) return this.token.value; const id=process.env.SKYDROPX_CLIENT_ID, secret=process.env.SKYDROPX_CLIENT_SECRET; if (!id || !secret) throw new Error("SKYDROPX_CREDENTIALS_MISSING"); const response=await fetch(`${this.baseUrl}/api/v1/oauth/token`,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"client_credentials",client_id:id,client_secret:secret})}); if(!response.ok) throw new Error(`SKYDROPX_AUTH_${response.status}`); const body=await response.json() as {access_token?:string;expires_in?:number}; if(!body.access_token) throw new Error("SKYDROPX_AUTH_INVALID"); this.token={value:body.access_token,expiresAt:Date.now()+(body.expires_in??7200)*1000}; return body.access_token; }
+  private async accessToken() { if (isMagentaLaunchPreview()) throw new Error("SKYDROPX_DISABLED_IN_MAGENTA_PREVIEW"); if (this.token && this.token.expiresAt > Date.now()+30_000) return this.token.value; const id=process.env.SKYDROPX_CLIENT_ID, secret=process.env.SKYDROPX_CLIENT_SECRET; if (!id || !secret) throw new Error("SKYDROPX_CREDENTIALS_MISSING"); const response=await fetch(`${this.baseUrl}/api/v1/oauth/token`,{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"client_credentials",client_id:id,client_secret:secret})}); if(!response.ok) throw new Error(`SKYDROPX_AUTH_${response.status}`); const body=await response.json() as {access_token?:string;expires_in?:number}; if(!body.access_token) throw new Error("SKYDROPX_AUTH_INVALID"); this.token={value:body.access_token,expiresAt:Date.now()+(body.expires_in??7200)*1000}; return body.access_token; }
   async quote(input: { orderId: string; destination: Record<string, unknown> | null; packages: ShipmentRequest["package"][] }): Promise<Array<{serviceCode:string;etaDays:number;cost:number;carrier:string;serviceName?:string;currency?:string;providerRateId?:string;shipmentCreationType?:string}>> {
     const token=await this.accessToken();
     const destination=input.destination ?? {};
