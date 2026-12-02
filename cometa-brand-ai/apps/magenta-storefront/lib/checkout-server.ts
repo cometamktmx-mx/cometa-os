@@ -74,7 +74,10 @@ export async function continueOrder(o:StoreOrder){
  if(o.payment_method!=='WHATSAPP')return payOrder(o);
  if(o.status!=='PENDING'||Date.parse(o.expires_at)<=Date.now())return {order:safeOrder(o),url:null};
  const {slug,db}=checkoutStore(),settings=await db.rpc('store_public_settings_m7',{p_brand:slug});
- if(settings.error||!settings.data?.payments?.whatsapp||!/^[1-9][0-9]{7,14}$/.test(settings.data.whatsapp))throw Error('STORE_WHATSAPP_UNAVAILABLE');
+ if(settings.error)throw Error('STORE_WHATSAPP_UNAVAILABLE');
+ // Existing orders can still be recovered when new WhatsApp purchases are disabled.
+ // Historical orders do not snapshot the merchant number, so never invent a destination.
+ if(typeof settings.data?.whatsapp!=='string'||!/^[1-9][0-9]{7,14}$/.test(settings.data.whatsapp))return {order:safeOrder(o),url:null,notice:'No hay un contacto de WhatsApp disponible para reanudar este pedido. Puedes consultar su estado o cancelar el intento pendiente.'};
  const message=`Hola, quiero coordinar mi pedido ${o.id.slice(0,8).toUpperCase()}. Total ${o.currency} ${(o.total_cents/100).toFixed(2)}. Pago pendiente. Folio completo: ${o.id}`;
  return {order:safeOrder(o),url:'https://wa.me/'+settings.data.whatsapp+'?text='+encodeURIComponent(message)};
 }

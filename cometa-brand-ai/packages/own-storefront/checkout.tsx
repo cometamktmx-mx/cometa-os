@@ -55,6 +55,7 @@ export function Checkout({ brandId, orderId = "", bagOnly = false, presentation,
       if (version !== sequence.current) return;
       if (kind === "quote") setQuote(result);
       if (result.order) setOrder(result.order);
+      if (result.notice) setNotice(result.notice);
       if (result.url) { const url = new URL(result.url);if (url.protocol !== "https:" || !['checkout.stripe.com','wa.me'].includes(url.hostname)) throw Error("No se pudo abrir el destino seguro.");window.location.assign(url.href); }
       else if (result.order?.status === "PAID") window.location.assign("/pedido/" + result.order.id);
       else if (result.recover) setNotice("Ya existe un intento pendiente. Reanúdalo o cancélalo antes de crear otro.");
