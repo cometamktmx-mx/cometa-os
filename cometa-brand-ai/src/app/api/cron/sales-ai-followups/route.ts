@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isMagentaLaunchPreview } from "@/lib/comu/magenta-preview-isolation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,6 +17,9 @@ function clampNumber(value: unknown, fallback: number, min: number, max: number)
 }
 
 export async function GET(request: NextRequest) {
+  if (isMagentaLaunchPreview()) {
+    return NextResponse.json({ ok: false, error: "Cron no disponible en esta Preview." }, { status: 503 });
+  }
   try {
     const authHeader = request.headers.get("authorization");
     const cronSecret = process.env.CRON_SECRET;

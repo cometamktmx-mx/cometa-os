@@ -1,0 +1,102 @@
+// Exercise the actual Next proxy boundary with synthetic responses and no I/O.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const jwt = (ref, role) => `fixture.${Buffer.from(JSON.stringify({ ref, role })).toString('base64url')}.fixture`;
+const env = {
+  VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_REF: 'fix/magenta-launch-preview',
+  NEXT_PUBLIC_SUPABASE_URL: 'https://ephmrsjnpkcgddulvckj.supabase.co',
+  NEXT_PUBLIC_SUPABASE_ANON_KEY: jwt('ephmrsjnpkcgddulvckj', 'anon'),
+  SUPABASE_SERVICE_ROLE_KEY: jwt('ephmrsjnpkcgddulvckj', 'service_role'),
+  STOREFRONT_PAYMENTS_MODE: 'test', STOREFRONT_LIVE_ENABLED: 'false', STOREFRONT_STRIPE_TEST_SECRET_KEY: 'sk_test_fixture',
+};
+for (const name of ['CRON_SECRET', 'SALES_AI_INTERNAL_SECRET', 'OPENAI_API_KEY', 'WHATSAPP_ACCESS_TOKEN',
+  'WHATSAPP_TOKEN_ENCRYPTION_KEY', 'WHATSAPP_WEBHOOK_VERIFY_TOKEN', 'SKYDROPX_CLIENT_ID', 'SKYDROPX_CLIENT_SECRET',
+  'SKYDROPX_WEBHOOK_SECRET', 'WHATSAPP_WABA_ID', 'WHATSAPP_PHONE_NUMBER_ID']) env[name] = 'PREVIEW_DISABLED';
+let sideEffects = 0;
+const forbidden = () => { sideEffects++; throw Error('Unexpected side effect'); };
+function load(path, dependencies = {}) {
+  const source = fs.readFileSync(path, 'utf8');
+  const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const exports = {};
+  vm.runInNewContext(compiled, { exports, process: { env }, URL, atob, console: { log() {}, warn() {}, error() {} },
+    require: name => { assert.ok(Object.hasOwn(dependencies, name), `Unexpected import ${name}`); return dependencies[name]; },
+  }, { filename: path });
+  return exports;
+}
+const isolation = load('src/lib/comu/magenta-preview-isolation.ts');
+const boundary = load('src/lib/comu/magenta-preview-api.ts');
+class PosApiError extends Error {}
+const proxy = load('src/proxy.ts', {
+  'next/server': { NextResponse: { json: (body, init) => ({ body, status: init.status }), next: () => ({ next: true }), redirect: url => ({ destination: String(url) }) } },
+  '@supabase/ssr': { createServerClient: forbidden },
+  './lib/supabase/middleware': { copySupabaseCookies: forbidden, updateSession: forbidden },
+  './lib/pos/navigation': { posReturnTo: forbidden }, './lib/pos/admin-access': { requirePosPageAccess: forbidden },
+  './lib/pos/server': { PosApiError }, './lib/comu/public-routes': { isPublicComuRoute: forbidden },
+  './lib/comu/auth-navigation': { comuLoginHref: forbidden, isComuBuyerPrivatePath: () => false },
+  './lib/pos/beta-policy': { assertBetaBackend: forbidden, betaPublicPath: forbidden },
+  './lib/comu/purchase-access': { isClosedComuPurchaseRequest: () => false },
+  './lib/comu/magenta-preview-isolation': isolation, './lib/comu/magenta-preview-api': boundary,
+});
+const request = (path, method = 'GET') => ({ method, url: `https://fixture.invalid${path}`, nextUrl: new URL(`https://fixture.invalid${path}`) });
+
+// Calls that might use shared production credentials, onboarding or DB writes
+// stop at the boundary before handlers, provider transports or request bodies.
+for (const [path, method] of [
+  ['/api/cron/sales-ai-followups', 'GET'], ['/api/sales-ai/followups/run', 'POST'],
+  ['/api/sales-ai/send-message', 'POST'], ['/api/webhooks/whatsapp', 'POST'],
+  ['/api/whatsapp/embedded-signup/complete', 'POST'], ['/api/mercury/run', 'POST'],
+  ['/api/catalog-ai/generate', 'POST'], ['/api/admin/brands/test/strategy', 'POST'],
+  ['/api/pos/reports/pulsar', 'POST'], ['/api/pos/billing/checkout', 'POST'],
+  ['/api/pos/team/invitations', 'POST'], ['/api/pos/online-store/payments', 'POST'],
+  ['/api/pos/online-store/operations', 'POST'], ['/api/pos/unknown', 'GET'],
+  ['/comu/seller/connect-settings', 'POST'], ['/api', 'POST'], ['/signup', 'GET'], ['/comu', 'GET'],
+  ['/brand/magenta-fitwear/pos', 'GET'], ['/brand/magenta-preview/pos/online-store', 'POST'],
+]) {
+  const result = await proxy.proxy(request(path, method));
+  assert.equal(result.status, 503, `${method} ${path}`);
+  assert.equal(result.body.code, 'MAGENTA_PREVIEW_API_DISABLED');
+}
+for (const [path, method] of [
+  ['/api/pos/bootstrap?brandSlug=magenta-preview', 'GET'], ['/api/pos/operator-session', 'POST'],
+  ['/api/pos/operator-session', 'GET'], ['/api/pos/online-store/operations?view=notifications', 'GET'],
+  ['/api/pos/online-store/appearance', 'GET'], ['/api/pos/online-store/payments', 'GET'],
+  ['/api/pos/retail-orders', 'GET'], ['/api/pos/devices', 'GET'],
+]) assert.equal((await proxy.proxy(request(path, method))).next, true, `${method} ${path}`);
+assert.equal(sideEffects, 0);
+assert.ok(proxy.config.matcher.includes('/api/:path*'));
+assert.equal(boundary.isAllowedMagentaPreviewPage('/login'), true);
+assert.equal(boundary.isAllowedMagentaPreviewPage('/brand/magenta-preview/pos/online-store'), true);
+assert.equal(boundary.isAllowedMagentaPreviewPage('/brand/magenta-preview/pos-malicious'), false);
+for (const path of ['/', '/entry']) assert.equal((await proxy.proxy(request(path))).destination, 'https://fixture.invalid/brand/magenta-preview/pos/online-store');
+
+// An invalid backend, wrong JWT roles/ref, missing Stripe test key or inherited
+// live credential rejects even an otherwise permitted route, before any I/O.
+for (const [name, invalid] of [
+  ['NEXT_PUBLIC_SUPABASE_URL', 'https://production.invalid'],
+  ['NEXT_PUBLIC_SUPABASE_ANON_KEY', jwt('other', 'anon')],
+  ['SUPABASE_SERVICE_ROLE_KEY', jwt('ephmrsjnpkcgddulvckj', 'anon')],
+  ['STOREFRONT_PAYMENTS_MODE', 'live'], ['STOREFRONT_LIVE_ENABLED', 'true'],
+  ['STOREFRONT_STRIPE_TEST_SECRET_KEY', 'sk_live_fixture'], ['OPENAI_API_KEY', 'real-credential'],
+  ['WHATSAPP_ACCESS_TOKEN', undefined], ['STRIPE_SECRET_KEY', 'sk_live_fixture'], ['SUPABASE_SERVICE_ROLE', 'other-credential'],
+]) {
+  const old = env[name]; env[name] = invalid;
+  const blocked = await proxy.proxy(request('/api/pos/bootstrap'));
+  assert.equal(blocked.status, 503, name);
+  assert.equal(blocked.body.code, 'MAGENTA_PREVIEW_NOT_CONFIGURED', name);
+  env[name] = old;
+}
+assert.equal(sideEffects, 0);
+
+// The explicit branch flag also protects runtime when Git metadata is absent.
+env.VERCEL_GIT_COMMIT_REF = undefined; env.MAGENTA_PREVIEW_ISOLATION_REQUIRED = 'true';
+assert.equal((await proxy.proxy(request('/api/sales-ai/send-message', 'POST'))).status, 503);
+// Production and unrelated previews keep the pre-existing API path behavior.
+for (const [mode, branch, flag] of [['production', 'fix/magenta-launch-preview', 'true'], ['preview', 'another-branch', undefined], [undefined, undefined, undefined]]) {
+  env.VERCEL_ENV = mode; env.VERCEL_GIT_COMMIT_REF = branch; env.MAGENTA_PREVIEW_ISOLATION_REQUIRED = flag;
+  assert.equal((await proxy.proxy(request('/api/sales-ai/send-message', 'POST'))).next, true);
+}
+assert.equal(sideEffects, 0);
+console.log('PASS Magenta Preview API isolation: sensitive APIs blocked, POS read/session paths available, other environments unchanged');
