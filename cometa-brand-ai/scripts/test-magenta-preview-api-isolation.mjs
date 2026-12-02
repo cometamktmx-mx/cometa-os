@@ -52,6 +52,7 @@ for (const [path, method] of [
   ['/api/pos/reports/pulsar', 'POST'], ['/api/pos/billing/checkout', 'POST'],
   ['/api/pos/team/invitations', 'POST'], ['/api/pos/online-store/payments', 'POST'],
   ['/api/pos/online-store/operations', 'POST'], ['/api/pos/unknown', 'GET'],
+  ['/api/pos/staff', 'PATCH'], ['/api/pos/staff', 'DELETE'], ['/api/pos/staff/extra', 'POST'],
   ['/comu/seller/connect-settings', 'POST'], ['/api', 'POST'], ['/signup', 'GET'], ['/comu', 'GET'],
   ['/brand/magenta-fitwear/pos', 'GET'], ['/brand/magenta-preview/pos/online-store', 'POST'],
 ]) {
@@ -64,6 +65,7 @@ for (const [path, method] of [
   ['/api/pos/operator-session', 'GET'], ['/api/pos/online-store/operations?view=notifications', 'GET'],
   ['/api/pos/online-store/appearance', 'GET'], ['/api/pos/online-store/payments', 'GET'],
   ['/api/pos/retail-orders', 'GET'], ['/api/pos/devices', 'GET'],
+  ['/api/pos/staff', 'GET'], ['/api/pos/staff', 'POST'],
 ]) assert.equal((await proxy.proxy(request(path, method))).next, true, `${method} ${path}`);
 assert.equal(sideEffects, 0);
 assert.ok(proxy.config.matcher.includes('/api/:path*'));
@@ -83,9 +85,11 @@ for (const [name, invalid] of [
   ['WHATSAPP_ACCESS_TOKEN', undefined], ['STRIPE_SECRET_KEY', 'sk_live_fixture'], ['SUPABASE_SERVICE_ROLE', 'other-credential'],
 ]) {
   const old = env[name]; env[name] = invalid;
-  const blocked = await proxy.proxy(request('/api/pos/bootstrap'));
-  assert.equal(blocked.status, 503, name);
-  assert.equal(blocked.body.code, 'MAGENTA_PREVIEW_NOT_CONFIGURED', name);
+  for (const [path, method] of [['/api/pos/bootstrap', 'GET'], ['/api/pos/staff', 'POST']]) {
+    const blocked = await proxy.proxy(request(path, method));
+    assert.equal(blocked.status, 503, `${name}: ${method} ${path}`);
+    assert.equal(blocked.body.code, 'MAGENTA_PREVIEW_NOT_CONFIGURED', `${name}: ${method} ${path}`);
+  }
   env[name] = old;
 }
 assert.equal(sideEffects, 0);

@@ -3,6 +3,7 @@
 const readPaths = new Set([
   "/api/pos/bootstrap",
   "/api/pos/operator-session",
+  "/api/pos/staff",
   "/api/pos/online-store/operations",
   "/api/pos/online-store/appearance",
   "/api/pos/online-store/payments",
@@ -16,7 +17,9 @@ const readPaths = new Set([
 export function isAllowedMagentaPreviewApi(pathname: string, method: string): boolean {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   if (method === "GET" || method === "HEAD") return readPaths.has(path);
-  return method === "POST" && path === "/api/pos/operator-session";
+  // The normal, authenticated first-operator flow accepts the PIN from the
+  // user and hashes it server-side. PATCH and all other mutations stay closed.
+  return method === "POST" && (path === "/api/pos/operator-session" || path === "/api/pos/staff");
 }
 
 export function isAllowedMagentaPreviewPage(pathname: string): boolean {
