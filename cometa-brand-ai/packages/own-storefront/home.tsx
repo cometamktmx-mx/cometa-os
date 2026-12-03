@@ -3,12 +3,17 @@ import { productHref } from "./product-contract";
 import { AppearanceDesign } from "./design";
 import { defaultFooterDesign } from "./design-contract";
 import type { CSSProperties, ReactNode } from "react";
-import { mediaUrl, safeLink, type HomeData, type ProductCard, type Section } from "./contract";
+import { catalogDestination, mediaUrl, safeLink, type HomeData, type ProductCard, type Section } from "./contract";
+import { isOwnedStorefrontVideo } from "./video-contract";
 
-export function StoreHome({ appearance: a, products, mediaBase, children, editor, editorSelection, footerContent }: HomeData & { children?: ReactNode; footerContent?: ReactNode; editor?: boolean; editorSelection?: string }) {
+export function StoreHome({ appearance: a, products, mediaBase, brandSlug, children, editor, editorSelection, footerContent }: HomeData & { brandSlug?: string; children?: ReactNode; footerContent?: ReactNode; editor?: boolean; editorSelection?: string }) {
   const header = a.headerDesign ?? {identity:a.logo?"logo":"text",centered:false,logoWidth:170,mobileLogoWidth:145,showAnnouncement:true,showNavigation:true};
   const footer = a.footerDesign ?? defaultFooterDesign();
   const product = (id: string) => products.find(p => p.id === id);
+  const socialPost = (url: string | undefined) => {
+    if (!url || !url.startsWith("https://") || !safeLink(url)) return false;
+    try { const host = new URL(url).hostname.toLowerCase().replace(/\.$/, ""); return host !== "wa.me" && !host.endsWith(".wa.me") && host !== "whatsapp.com" && !host.endsWith(".whatsapp.com"); } catch { return false; }
+  };
   const renderPhoto = (path: string, alt: string, className = "", layouts = a.mediaLayout) => {
     if (!path) return null;
     const layout = layouts?.[path];
@@ -16,7 +21,8 @@ export function StoreHome({ appearance: a, products, mediaBase, children, editor
     if (!layout) return <img className={className} src={mediaUrl(mediaBase, path)} alt={alt} loading={hero?'eager':'lazy'} fetchPriority={hero?'high':undefined} />;
     return <><img className={className + " mag-photo-desktop"} src={mediaUrl(mediaBase, path)} style={{objectPosition: layout.x + "% " + layout.y + "%"}} alt={alt} loading={hero?'eager':'lazy'} /><img className={className + " mag-photo-mobile"} src={mediaUrl(mediaBase, layout.mobileImage || path)} style={{objectPosition: layout.mobileX + "% " + layout.mobileY + "%"}} alt={alt} loading={hero?'eager':'lazy'} /></>;
   };
-  const visible = a.sections.map(s => ({ ...s, entries: s.entries.filter(e => s.kind === "videos" ? e.url.startsWith("https://") && safeLink(e.url) : !!(e.title || e.text || e.image || e.productId)) })).filter(s => {
+  const ownedVideo = (path: string | undefined): path is string => !!path && !!brandSlug && isOwnedStorefrontVideo(path, brandSlug);
+  const visible = a.sections.map(s => ({ ...s, entries: s.entries.filter(e => s.kind === "videos" ? ownedVideo(e.videoPath) : !!(e.title || e.text || e.image || e.productId)) })).filter(s => {
     if (!s.enabled) return false;
     if (s.kind === "featured" || s.kind === "look") return s.entries.some(e => product(e.productId));
     if (s.kind === "newsletter") return !!s.url;
@@ -39,9 +45,11 @@ export function StoreHome({ appearance: a, products, mediaBase, children, editor
     if (s.kind === "faq") return s.entries.length ? <section id={sectionId(s)} key={sectionId(s)} className="mag-section mag-faq">{heading}<div>{s.entries.map((e, i) => <details key={i}><summary>{e.title}<span>+</span></summary><p>{e.text}</p></details>)}</div></section> : null;
     if (s.kind === "newsletter" || s.kind === "wholesale") return <section id={sectionId(s)} key={sectionId(s)} className={"mag-section mag-" + s.kind}>{photo(s.image, "")}{heading}{link(s.url) && <a className="mag-button" href={s.url} rel="noopener noreferrer">{s.buttonLabel ?? a.buttonLabels?.[s.kind] ?? (s.kind === "newsletter" ? "Suscribirme en el servicio externo ↗" : "Conocer más ↗")}</a>}</section>;
     return s.entries.length ? <section id={sectionId(s)} key={sectionId(s)} className={"mag-section mag-" + s.kind}>{heading}<div className="mag-entries">{s.entries.map((e, i) => <article key={i} data-editor-entry={i}>
-      {s.kind === "videos" ? (e.url.startsWith("https://") && safeLink(e.url) ? <video controls playsInline preload="none" poster={mediaUrl(mediaBase, e.image)} src={e.url} /> : null) : photo(e.image, e.title)}
+      {s.kind === "videos" ? (ownedVideo(e.videoPath) ? <video controls playsInline preload="none" poster={e.image ? mediaUrl(mediaBase, e.image) : undefined} src={mediaUrl(mediaBase, e.videoPath)} /> : null) : photo(e.image, e.title)}
       {s.kind === "benefits" && <span className="mag-benefit-mark" aria-hidden="true">◇</span>}
       <h3>{e.title}</h3><p>{e.text}</p>{s.kind === "categories" && link(e.url) && <a href={e.url}>Explorar ↗</a>}
+      {s.kind === "videos" && (e.productId ? (!e.url && product(e.productId) ? <a href={productHref(e.productId)}>Comprar este look ↗</a> : null) : catalogDestination(e.url) ? <a href={e.url}>Comprar este look ↗</a> : null)}
+      {s.kind === "videos" && socialPost(e.socialUrl) && <a href={e.socialUrl} target="_blank" rel="noopener noreferrer">Ver publicación ↗</a>}
     </article>)}</div></section> : null;
   };
   return <main className={"mag-home " + (a.motion ? "mag-motion" : "") + " mag-font-" + a.font} style={{ "--mag-paper": a.paper, "--mag-ink": a.ink, "--mag-accent": a.accent, "--mag-soft": a.soft, "--mag-space": a.spacing + "px" } as CSSProperties}>

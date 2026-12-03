@@ -4,7 +4,8 @@ import { getBrandSlugFromUrl, handlePosError, ok as baseOk, PosApiError } from "
 import { assertWebAdministrator } from "@/lib/pos/product-web";
 import { getPosMode } from "@/lib/pos/staff-server";
 import { readOnlineStoreService } from "@/lib/workspace/online-store-access";
-import { emptyAppearance, parseAppearance } from "../../../../../../packages/own-storefront/contract";
+import { detectStorefrontVideo, isOwnedStorefrontVideo, MAX_STOREFRONT_VIDEO_BYTES } from "../../../../../../packages/own-storefront/video-contract";
+import { catalogDestination, emptyAppearance, parseAppearance } from "../../../../../../packages/own-storefront/contract";
 export const dynamic = "force-dynamic";
 function privateResponse<T extends Response>(response: T): T { response.headers.set("Cache-Control", "private, no-store"); return response; }
 function ok(...args: Parameters<typeof baseOk>) { return privateResponse(baseOk(...args)); }
@@ -96,6 +97,44 @@ export async function PATCH(request: Request) {
     if (Object.keys(input).some(k => !["revision", "document", "publish"].includes(k)) || !Number.isSafeInteger(input.revision) || Number(input.revision) < 0 || Number(input.revision) >= 2147483647 || typeof input.publish !== "boolean") throw new PosApiError(400, "POS_VALIDATION_ERROR", "Revisión inválida.");
     let document;
     try { document = parseAppearance(input.document, c.brand.slug); } catch { throw new PosApiError(400, "POS_VALIDATION_ERROR", "Revisa textos, enlaces HTTPS, imágenes y productos duplicados."); }
+    const videos = document.sections.filter(section => section.kind === "videos").flatMap(section => section.entries).filter(entry => !!entry.videoPath);
+    if (videos.length > 4) throw new PosApiError(400, "POS_VALIDATION_ERROR", "Puedes preparar hasta cuatro videos originales por tienda.");
+    if (input.publish && videos.some(entry => !entry.image || (!!entry.productId === catalogDestination(entry.url)) || (!!entry.url && !catalogDestination(entry.url)))) {
+      throw new PosApiError(400, "POS_VALIDATION_ERROR", "Cada video necesita una portada y un único destino: producto publicado o catálogo.");
+    }
+    const videoProducts = [...new Set(videos.map(entry => entry.productId).filter(Boolean))];
+    if (input.publish && videoProducts.length) {
+      const products = await c.admin.rpc("brand_storefront_cards_m3", { p_brand_slug: c.brand.slug, p_ids: videoProducts });
+      if (products.error || !Array.isArray(products.data)) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudieron verificar los productos de los videos.");
+      if (videoProducts.some(id => !products.data.some((product: { id?: unknown }) => product.id === id))) throw new PosApiError(400, "POS_VALIDATION_ERROR", "Selecciona productos publicados de esta marca para los videos.");
+    }
+    const videoCategories = [...new Set(videos.map(entry => entry.url.startsWith("/catalogo?category=") ? entry.url.slice("/catalogo?category=".length) : "").filter(Boolean))];
+    if (input.publish && videoCategories.length) {
+      const catalog = await c.admin.rpc("brand_storefront_catalog_m4", { p_brand_slug: c.brand.slug, p_query: {} });
+      if (catalog.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudieron verificar las colecciones de los videos.");
+      const categories = catalog.data && Array.isArray(catalog.data.categories) ? catalog.data.categories : [];
+      if (videoCategories.some(id => !categories.some((category: { value?: unknown }) => category.value === id))) throw new PosApiError(400, "POS_VALIDATION_ERROR", "Selecciona colecciones publicadas de esta marca para los videos.");
+    }
+    for (const entry of videos) {
+      const path = entry.videoPath;
+      if (!path) continue;
+      if (!isOwnedStorefrontVideo(path, c.brand.slug)) throw new PosApiError(400, "POS_VALIDATION_ERROR", "Selecciona un video de esta marca.");
+      const parts = path.split("/"), name = parts.pop();
+      const files = await c.admin.storage.from("pos-products").list(parts.join("/"), { search: name, limit: 100 });
+      if (files.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo verificar el video.");
+      const file = files.data?.find(item => item.name === name && item.id);
+      if (!file) throw new PosApiError(400, "POS_VALIDATION_ERROR", "Selecciona un video existente de esta marca.");
+      if (input.publish) {
+        const size = file.metadata?.size, mime = file.metadata?.mimetype;
+        if (typeof size !== "number" || !Number.isSafeInteger(size) || typeof mime !== "string") throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo verificar el tamaño y tipo del video.");
+        if (size <= 0 || size > MAX_STOREFRONT_VIDEO_BYTES || mime !== (path.endsWith(".mp4") ? "video/mp4" : "video/webm")) throw new PosApiError(400, "POS_VALIDATION_ERROR", "El video almacenado excede el límite o tiene un tipo incorrecto.");
+        const stored = await c.admin.storage.from("pos-products").download(path);
+        if (stored.error || !stored.data) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo verificar el contenido del video.");
+        if (stored.data.size !== size || stored.data.size > MAX_STOREFRONT_VIDEO_BYTES) throw new PosApiError(400, "POS_VALIDATION_ERROR", "El video cambió durante la verificación. Intenta de nuevo.");
+        const detected = detectStorefrontVideo(new Uint8Array(await stored.data.arrayBuffer()));
+        if (!detected || !path.endsWith(`.${detected.extension}`)) throw new PosApiError(400, "POS_VALIDATION_ERROR", "El archivo almacenado no corresponde a un video MP4 o WebM válido.");
+      }
+    }
     // Additional responsive media references remain immutable and brand-owned.
     for (const path of [...new Set(Object.entries(document.mediaLayout ?? {}).flatMap(([path, layout]) => [path, layout.mobileImage]).filter(Boolean))]) {
       const parts = path.split("/"), name = parts.pop();
