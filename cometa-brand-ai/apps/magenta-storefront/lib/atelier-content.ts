@@ -32,6 +32,9 @@ export function atelierContent(appearance:Appearance,mediaBase:string,slug:strin
  const testPreview=env.VERCEL_ENV==='preview'&&(env.STOREFRONT_PAYMENTS_MODE??'test')==='test';
  const section=(kind:string)=>appearance.sections.find(s=>s.kind===kind&&s.enabled);
  const image=(path:string|undefined)=>path?.startsWith(slug+'/web/')&&/^[a-zA-Z0-9/_-]+\.(jpg|jpeg|png|webp)$/i.test(path)&&!path.includes('//')&&!/(demo|synthetic|sintetico)/i.test(path)?mediaUrl(mediaBase,path):undefined;
+ // These two exact legacy messages referred to the removed Atelier demo assets.
+ // Keep merchant-authored copy and all other tenants untouched.
+ const copy=(value:string|undefined)=>slug==='magenta-preview'&&testPreview&&value&&(/Fotografías editoriales demo del ZIP Atelier/i.test(value)||/Fotografía editorial de demostración Atelier\./i.test(value))?'':value??'';
  const hero=section('hero'),featured=section('featured'),categories=section('categories'),wholesale=section('wholesale'),videos=section('videos');
  const heroLayout=hero?.image?(hero.mediaLayout??appearance.mediaLayout)?.[hero.image]:undefined;
  return {
@@ -44,6 +47,6 @@ export function atelierContent(appearance:Appearance,mediaBase:string,slug:strin
    const source=path.startsWith(slug+'/web/')?mediaUrl(mediaBase,path):path;
    return {...e,source,image:image(e.image)};
   }).filter(e=>ownedVideo(e.source,mediaBase,slug)).slice(0,4)??[],
-  logo:image(appearance.logo)??'/atelier/magenta-logo.png',image,
+  logo:image(appearance.logo)??'/atelier/magenta-logo.png',image,copy,
  };
 }
