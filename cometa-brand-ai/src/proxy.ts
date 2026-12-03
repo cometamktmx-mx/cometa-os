@@ -8,6 +8,8 @@ import { isPublicComuRoute } from "./lib/comu/public-routes";
 import { comuLoginHref, isComuBuyerPrivatePath } from "./lib/comu/auth-navigation";
 import { assertBetaBackend, betaPublicPath } from "./lib/pos/beta-policy";
 import { isClosedComuPurchaseRequest } from "./lib/comu/purchase-access";
+import { isMagentaLaunchPreview } from "./lib/comu/magenta-preview-isolation";
+import { isAllowedMagentaPreviewApi, isAllowedMagentaPreviewPage, isMagentaPreviewRuntimeConfigured } from "./lib/comu/magenta-preview-api";
 
 const publicRoutes = [
   "/manifest.json",
@@ -172,11 +174,20 @@ function forbiddenJson(authResponse: NextResponse) {
 }
 
 export async function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  const isApiRequest = pathname === "/api" || pathname.startsWith("/api/");
+  const isReadRequest = request.method === "GET" || request.method === "HEAD";
+  if (isMagentaLaunchPreview()) {
+    if (!isMagentaPreviewRuntimeConfigured()) return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_NOT_CONFIGURED" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    if (isApiRequest ? !isAllowedMagentaPreviewApi(pathname, request.method, request.nextUrl.searchParams) : !isReadRequest || !isAllowedMagentaPreviewPage(pathname)) {
+      return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_API_DISABLED" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+    if (pathname === "/" || pathname === "/entry") return NextResponse.redirect(new URL("/brand/magenta-preview/pos/online-store", request.url));
+  }
   if (isClosedComuPurchaseRequest(request.nextUrl.pathname, request.method)) {
     if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ ok: false, code: "COMU_PURCHASES_CLOSED", error: "Las compras públicas todavía no están habilitadas. El acceso para vendedores sigue disponible." }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
     return new NextResponse('<!doctype html><html lang="es"><meta name="viewport" content="width=device-width,initial-scale=1"><title>COMU · Compras próximamente</title><body style="background:#f8f5f0;color:#173e35;font-family:system-ui;padding:8vw"><h1>Estamos preparando las compras en COMU.</h1><p>El ingreso y la operación de vendedores siguen disponibles.</p><a href="/comu/sell">Vende en COMU</a> · <a href="/comu">Volver a COMU</a></body></html>', { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" } });
   }
-  const pathname = request.nextUrl.pathname;
   if (process.env.COMETA_RUNTIME_ENV === "beta" || process.env.POS_MOBILE_ENV === "beta") {
     try { assertBetaBackend(process.env); }
     catch { return NextResponse.json({ error: "Beta no configurada" }, { status: 503, headers: { "Cache-Control": "no-store" } }); }

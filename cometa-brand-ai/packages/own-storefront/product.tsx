@@ -21,10 +21,11 @@ export function ProductDetail({ product: p, config = defaultProduct(), mediaBase
   const color = p.content.colors.find(c => c.id === selection.colorId);
   const variants = p.variants.filter(v => !color || color.variantIds.includes(v.id));
   const variant = variants.find(v => v.id === selection.variantId);
-  const photos = color ? webPhotos(p.content, color.id) : [], photo = photos[photoIndex] ?? photos[0];
+  const [failedPhotos, setFailedPhotos] = useState<string[]>([]);
+  const photos = (color ? webPhotos(p.content, color.id) : []).filter(f => !failedPhotos.includes(f.path)), photo = photos[photoIndex] ?? photos[0];
   const money = (price: number) => p.currency ? new Intl.NumberFormat("es-MX", { style: "currency", currency: p.currency }).format(price) : "Precio no disponible";
   const price = variant ? money(variant.price) : variants.length ? `${new Set(variants.map(v => v.price)).size > 1 ? "Desde " : ""}${money(Math.min(...variants.map(v => v.price)))}` : "";
-  const canBuy = !!variant?.available && !!p.currency && !busy && Number.isInteger(quantity) && quantity > 0 && quantity <= 99;
+  const canBuy = variant?.available === true && !!p.currency && !busy && Number.isInteger(quantity) && quantity > 0 && quantity <= 99;
   const select = (next: typeof selection) => { setSelection(next); setPhoto(0); setMessage(""); if (!preview) history.replaceState(history.state, "", productHref(p.id, next.colorId, next.variantId)); };
   useEffect(() => {
     if (preview) return;
@@ -44,7 +45,7 @@ export function ProductDetail({ product: p, config = defaultProduct(), mediaBase
     catch (error) { setMessage(error instanceof Error ? error.message : "No se pudo agregar. Intenta de nuevo."); }
     finally { pending.current = false; setBusy(false); }
   };
-  const buy = <button className="mp-buy" disabled={!canBuy} onClick={add}>{busy ? "Validando…" : variant && !variant.available ? "Agotado" : config.buyText} <span aria-hidden="true">→</span></button>;
+  const buy = <button className="mp-buy" disabled={!canBuy} onClick={add}>{busy ? "Validando…" : variant?.available === null ? "Disponibilidad por confirmar" : variant && !variant.available ? "Agotado" : config.buyText} <span aria-hidden="true">→</span></button>;
   const g = p.content.guide, hasGuide = !!(g.content || g.imagePath || g.rows.length);
   const image = (path: string, alt: string) => <img src={mediaUrl(mediaBase, path)} alt={alt} />;
   const blocks: Record<ProductConfig["blocks"][number]["kind"], ReactNode> = {
@@ -52,8 +53,8 @@ export function ProductDetail({ product: p, config = defaultProduct(), mediaBase
     price: <div className="mp-price" aria-live="polite">{price}</div>,
     selection: <>
       {p.content.colors.some(c => c.name) && <fieldset><legend>Color{color ? ` · ${color.name}` : ""}</legend><div className="mp-colors">{p.content.colors.map(c => <button key={c.id} aria-label={`Color ${c.name}`} aria-pressed={c.id === color?.id} title={c.hex || c.swatchPath ? c.name : `${c.name}: tono sin configurar`} onClick={() => select({ colorId: c.id, variantId: c.id === selection.colorId ? selection.variantId : "" })} style={{ backgroundColor: c.hex || undefined }}>{c.swatchPath ? image(c.swatchPath, "") : !c.hex ? <span>?</span> : null}</button>)}</div></fieldset>}
-      <fieldset><legend>Talla / opciones</legend><div className="mp-options">{variants.map(v => <button key={v.id} aria-pressed={v.id === variant?.id} onClick={() => select({ ...selection, variantId: v.id })}>{Object.entries(v.options).filter(([k]) => !["color", "colour"].includes(k.toLowerCase())).map(([, v]) => v).join(" · ") || v.name}{!v.available && <small>Agotado</small>}</button>)}</div></fieldset>
-      <p className="mp-muted" aria-live="polite">{!variant ? "Selecciona una talla o variante para continuar." : variant.available ? "Disponible al consultar" : "Esta variante está agotada"}</p>
+      <fieldset><legend>Talla / opciones</legend><div className="mp-options">{variants.map(v => <button key={v.id} aria-pressed={v.id === variant?.id} onClick={() => select({ ...selection, variantId: v.id })}>{Object.entries(v.options).filter(([k]) => !["color", "colour"].includes(k.toLowerCase())).map(([, v]) => v).join(" · ") || v.name}{v.available !== true && <small>{v.available === null ? "Por confirmar" : "Agotado"}</small>}</button>)}</div></fieldset>
+      <p className="mp-muted" aria-live="polite">{!variant ? "Selecciona una talla o variante para continuar." : variant.available === null ? "Disponibilidad por confirmar" : variant.available ? "Disponible al consultar" : "Esta variante está agotada"}</p>
     </>,
     guide: hasGuide ? <button className="mp-link" onClick={() => guide.current?.showModal()}>{config.guideText} ↗</button> : null,
     benefits: p.content.benefits.some(b => b.enabled && b.title) ? <div className="mp-benefits">{p.content.benefits.filter(b => b.enabled && b.title).map(b => <div key={b.id}><span aria-hidden="true">{({ spark: "✧", layers: "▱", heart: "♡", feather: "❧", shield: "◇", ruler: "↔" })[b.icon]}</span><strong>{b.title}</strong><small>{b.description}</small></div>)}</div> : null,
@@ -65,7 +66,7 @@ export function ProductDetail({ product: p, config = defaultProduct(), mediaBase
   return <article className="mp-product" style={{ "--mp-gap": config.gap + "px", "--mp-fit": config.fit } as CSSProperties}>
     <div className="mp-top"><nav aria-label="Ruta del producto"><Link href="/">Inicio</Link> / <a href="/catalogo">Catálogo</a></nav><a href="/bolsa" aria-label={`Bolsa: ${count} unidades`}>Mi bolsa · {count}</a></div>
     <div className="mp-layout"><section className="mp-gallery" aria-label="Fotografías del producto">
-      <div className="mp-stage" key={color?.id ?? "none"}>{photo ? <>{image(photo.path, photo.alt || p.name)}<button className="mp-zoom" aria-label="Ampliar fotografía" onClick={() => zoom.current?.showModal()}>＋</button></> : <div className="mp-no-photo">Fotografía no disponible para este color</div>}</div>
+      <div className="mp-stage" key={color?.id ?? "none"}>{photo ? <><img src={mediaUrl(mediaBase, photo.path)} alt={photo.alt || p.name} onError={() => { setFailedPhotos(previous => [...previous, photo.path]); setPhoto(0); }} /><button className="mp-zoom" aria-label="Ampliar fotografía" onClick={() => zoom.current?.showModal()}>＋</button></> : <div className="mp-no-photo">Fotografía no disponible para este color</div>}</div>
       {photos.length > 1 && <><div className="mp-gallery-nav"><button aria-label="Foto anterior" onClick={() => setPhoto((photoIndex + photos.length - 1) % photos.length)}>←</button><span>{photoIndex + 1} / {photos.length}</span><button aria-label="Foto siguiente" onClick={() => setPhoto((photoIndex + 1) % photos.length)}>→</button></div><div className={"mp-thumbs " + (config.gallery === "grid" ? "mp-grid" : "")}>{photos.map((f, i) => <button key={f.path} aria-label={`Ver foto ${i + 1}`} aria-pressed={i === photoIndex} onClick={() => setPhoto(i)}>{image(f.path, f.alt)}</button>)}</div></>}
     </section><div className="mp-info">{config.blocks.filter(b => b.enabled).map(b => blocks[b.kind] ? <section className={"mp-block mp-block-" + b.kind} key={b.kind}>{blocks[b.kind]}</section> : null)}
     <p className="mp-status" role="status" aria-live="polite">{message}</p></div></div>

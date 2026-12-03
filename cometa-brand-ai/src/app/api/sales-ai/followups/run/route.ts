@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { createClient } from "@supabase/supabase-js";
 import { createServerClient } from "@supabase/ssr";
+import { isMagentaLaunchPreview } from "@/lib/comu/magenta-preview-isolation";
 import {
   canCreateSalesAiFollowups,
   canSendRealWhatsapp,
@@ -183,6 +184,9 @@ function safeText(value: unknown, maxLength = 4000) {
 }
 
 export async function POST(request: NextRequest) {
+  if (isMagentaLaunchPreview()) {
+    return NextResponse.json({ ok: false, error: "Follow-ups no disponibles en esta Preview." }, { status: 503 });
+  }
   try {
     const userContext = await getUserContext(request);
 

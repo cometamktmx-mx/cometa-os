@@ -33,7 +33,9 @@ export async function POST(request: Request) {
     if (!body || typeof body !== "object" || Array.isArray(body)) return reply({ error: "Solicitud inválida" }, 400);
     const b = body as Record<string, unknown>;
     if (Object.keys(b).some(k => !["action", "lines", "contact", "attempt", "order","delivery","method"].includes(k))) return reply({ error: "Solicitud inválida" }, 400);
-    const delivery=b.delivery??'SHIPPING',method=b.method??'STRIPE';if(!['SHIPPING','PICKUP'].includes(String(delivery))||!['STRIPE','WHATSAPP'].includes(String(method)))return reply({error:'Entrega o pago inválidos.'},400);
+    const delivery=b.delivery??'SHIPPING',method=b.method??'STRIPE';if(typeof delivery!=='string'||typeof method!=='string'||!['SHIPPING','PICKUP'].includes(delivery)||!['STRIPE','WHATSAPP'].includes(method))return reply({error:'Entrega o pago inválidos.'},400);
+    // This storefront does not yet have a verified manual-payment workflow. Preserve recovery and cancellation of existing orders.
+    if (method === 'WHATSAPP' && (b.action === 'quote' || b.action === 'pay')) return reply({error:'El pago por WhatsApp no está disponible.'},409);
     const jar = await cookies();let token = jar.get(cookieName)?.value;
     if (!token || !/^[0-9a-f]{64}$/.test(token)) { token = randomBytes(32).toString("hex");jar.set(cookieName, token, { httpOnly: true, sameSite: "lax", secure: new URL(request.url).protocol === "https:", path: "/", maxAge: 60 * 60 * 24 * 30 }); }
     const owner = ownerHash(token);
