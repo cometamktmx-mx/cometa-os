@@ -94,3 +94,8 @@ assert.match(hidden,/Anuncio privado de prueba/);assert.match(hidden,/Navegació
 const textHeader=hidden.slice(hidden.indexOf('<header'),hidden.indexOf('</header>'));
 assert.match(textHeader,/movement-header-name/);assert.doesNotMatch(textHeader,/data-logo/);
 console.log('PASS published header and footer design, visibility, identities, widths, safe links and empty content.');
+store.slug='magenta-preview';
+const oldCopy=renderToStaticMarkup(await homeModule.exports.AtelierStore({...props,appearance:{...appearance,announcement:'Fotografías editoriales demo del ZIP Atelier',footer:'Fotografía editorial de demostración Atelier. No representa al producto sintético del catálogo.'}}));
+assert.doesNotMatch(oldCopy,/demo del ZIP Atelier|editorial de demostración Atelier/);
+store.slug='fixture';
+console.log('PASS stale demo copy is hidden in the test brand header and footer.');

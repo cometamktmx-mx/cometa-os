@@ -63,10 +63,41 @@ for (const [path, method] of [
 for (const [path, method] of [
   ['/api/pos/bootstrap?brandSlug=magenta-preview', 'GET'], ['/api/pos/operator-session', 'POST'],
   ['/api/pos/operator-session', 'GET'], ['/api/pos/online-store/operations?view=notifications', 'GET'],
-  ['/api/pos/online-store/appearance', 'GET'], ['/api/pos/online-store/payments', 'GET'],
+  ['/api/pos/online-store/appearance?brandSlug=magenta-preview', 'GET'], ['/api/pos/online-store/payments', 'GET'],
   ['/api/pos/retail-orders', 'GET'], ['/api/pos/devices', 'GET'],
   ['/api/pos/staff', 'GET'], ['/api/pos/staff', 'POST'],
 ]) assert.equal((await proxy.proxy(request(path, method))).next, true, `${method} ${path}`);
+// Additional editor routes remain tenant-bound even for privileged users.
+const product = '11111111-1111-4111-8111-111111111111';
+const editorRoutes = [
+  ['/api/pos/online-store/appearance', 'GET'], ['/api/pos/online-store/appearance', 'PATCH'], ['/api/pos/online-store/appearance', 'POST'],
+  ['/api/pos/products', 'GET'], ['/api/pos/categories', 'GET'], ['/api/pos/product-config', 'GET'],
+  [`/api/pos/products/${product}/web`, 'GET'], [`/api/pos/products/${product}/web`, 'PATCH'],
+  ['/api/pos/product-images', 'POST'], ['/api/pos/storefront-videos', 'POST'],
+];
+for (const [path, method] of editorRoutes) {
+  const extra = path.endsWith('/product-images') ? '&purpose=web' : '';
+  assert.equal((await proxy.proxy(request(`${path}?brandSlug=magenta-preview${extra}`, method))).next, true, `${method} ${path}`);
+  for (const tenant of ['', 'slug=magenta-preview', 'brandSlug=other', 'brandSlug=magenta-preview&brandSlug=magenta-preview', 'brandSlug=magenta-preview&brandSlug=other', 'brandSlug=magenta-preview&slug=other', 'brandSlug=magenta-preview&brand_slug=other']) {
+    const result = await proxy.proxy(request(`${path}?${tenant}${extra}`, method));
+    assert.equal(result.status, 503, `${method} ${path}?${tenant}`);
+  }
+}
+for (const [path, method] of [
+  ['/api/pos/product-images?brandSlug=magenta-preview', 'POST'],
+  ['/api/pos/product-images?brandSlug=magenta-preview&purpose=pos', 'POST'],
+  ['/api/pos/product-images?brandSlug=magenta-preview&purpose=web&purpose=web', 'POST'],
+  ['/api/pos/product-images?brandSlug=magenta-preview&purpose=web', 'DELETE'],
+  ['/api/pos/storefront-videos?brandSlug=magenta-preview', 'GET'],
+  ['/api/pos/online-store/appearance?brandSlug=magenta-preview', 'DELETE'],
+  ['/api/pos/products?brandSlug=magenta-preview', 'POST'],
+  ['/api/pos/categories?brandSlug=magenta-preview', 'PATCH'],
+  ['/api/pos/product-config?brandSlug=magenta-preview', 'PATCH'],
+  [`/api/pos/products/${product}/web?brandSlug=magenta-preview`, 'POST'],
+  [`/api/pos/products/${product}/channels?brandSlug=magenta-preview`, 'PATCH'],
+  ['/api/pos/products/not-a-uuid/web?brandSlug=magenta-preview', 'PATCH'],
+  [`/api/pos/products/${product}/web/extra?brandSlug=magenta-preview`, 'PATCH'],
+]) assert.equal((await proxy.proxy(request(path, method))).status, 503, `${method} ${path}`);
 assert.equal(sideEffects, 0);
 assert.ok(proxy.config.matcher.includes('/api/:path*'));
 assert.equal(boundary.isAllowedMagentaPreviewPage('/login'), true);

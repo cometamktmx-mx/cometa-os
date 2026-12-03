@@ -32,9 +32,14 @@ export function atelierContent(appearance:Appearance,mediaBase:string,slug:strin
  const testPreview=env.VERCEL_ENV==='preview'&&(env.STOREFRONT_PAYMENTS_MODE??'test')==='test';
  const section=(kind:string)=>appearance.sections.find(s=>s.kind===kind&&s.enabled);
  const image=(path:string|undefined)=>path?.startsWith(slug+'/web/')&&/^[a-zA-Z0-9/_-]+\.(jpg|jpeg|png|webp)$/i.test(path)&&!path.includes('//')&&!/(demo|synthetic|sintetico)/i.test(path)?mediaUrl(mediaBase,path):undefined;
- // These two exact legacy messages referred to the removed Atelier demo assets.
+ // These legacy messages referred to the removed Atelier demo assets.
  // Keep merchant-authored copy and all other tenants untouched.
- const copy=(value:string|undefined)=>slug==='magenta-preview'&&testPreview&&value&&(/Fotografías editoriales demo del ZIP Atelier/i.test(value)||/Fotografía editorial de demostración Atelier\./i.test(value))?'':value??'';
+ const copy=(value:string|undefined)=>{
+  if(!value)return '';
+  if(slug!=='magenta-preview'||!testPreview)return value;
+  if(/Fotografías editoriales demo del ZIP Atelier|Fotografía editorial de demostración Atelier\.|Catálogo real del backend de pruebas\. Los productos sintéticos no tienen fotografía comercial\./i.test(value))return '';
+  return value.replace(/\s*Imagen editorial demo\./gi,'').trim();
+ };
  const hero=section('hero'),featured=section('featured'),categories=section('categories'),wholesale=section('wholesale'),videos=section('videos');
  const heroLayout=hero?.image?(hero.mediaLayout??appearance.mediaLayout)?.[hero.image]:undefined;
  return {

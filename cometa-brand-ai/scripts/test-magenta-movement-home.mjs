@@ -45,6 +45,8 @@ const demoCopy='ENTORNO DE PRUEBAS · STRIPE TEST · Fotografías editoriales de
 const preview=atelierContent(appearance,base,'magenta-preview',{VERCEL_ENV:'preview',STOREFRONT_PAYMENTS_MODE:'test'});
 assert.equal(preview.copy(demoCopy),'');
 assert.equal(preview.copy('Fotografía editorial de demostración Atelier. No representa al producto sintético del catálogo.'),'');
+assert.equal(preview.copy('Looks que quieres llevar a todas partes. Imagen editorial demo.'),'Looks que quieres llevar a todas partes.');
+assert.equal(preview.copy('Catálogo real del backend de pruebas. Los productos sintéticos no tienen fotografía comercial.'),'');
 assert.equal(preview.copy('Texto aprobado de la marca'),'Texto aprobado de la marca');
 assert.equal(atelierContent(appearance,base,'other',{VERCEL_ENV:'preview'}).copy(demoCopy),demoCopy);
 console.log('PASS brand-owned media, no demo substitution, responsive crop, missing photos and video isolation.');

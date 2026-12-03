@@ -179,7 +179,7 @@ export async function proxy(request: NextRequest) {
   const isReadRequest = request.method === "GET" || request.method === "HEAD";
   if (isMagentaLaunchPreview()) {
     if (!isMagentaPreviewRuntimeConfigured()) return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_NOT_CONFIGURED" }, { status: 503, headers: { "Cache-Control": "no-store" } });
-    if (isApiRequest ? !isAllowedMagentaPreviewApi(pathname, request.method) : !isReadRequest || !isAllowedMagentaPreviewPage(pathname)) {
+    if (isApiRequest ? !isAllowedMagentaPreviewApi(pathname, request.method, request.nextUrl.searchParams) : !isReadRequest || !isAllowedMagentaPreviewPage(pathname)) {
       return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_API_DISABLED" }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
     if (pathname === "/" || pathname === "/entry") return NextResponse.redirect(new URL("/brand/magenta-preview/pos/online-store", request.url));

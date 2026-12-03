@@ -5,7 +5,6 @@ const readPaths = new Set([
   "/api/pos/operator-session",
   "/api/pos/staff",
   "/api/pos/online-store/operations",
-  "/api/pos/online-store/appearance",
   "/api/pos/online-store/payments",
   "/api/pos/customers",
   "/api/pos/locations",
@@ -14,8 +13,18 @@ const readPaths = new Set([
   "/api/pos/devices",
 ]);
 
-export function isAllowedMagentaPreviewApi(pathname: string, method: string): boolean {
+export function isAllowedMagentaPreviewApi(pathname: string, method: string, query: URLSearchParams): boolean {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  // New editor permissions are bound to one unambiguous query tenant. The
+  // handlers still independently authenticate, authorize and validate writes.
+  const exactBrand = query.getAll("brandSlug").length === 1 && query.get("brandSlug") === "magenta-preview"
+    && !query.has("slug") && !query.has("brand_slug");
+  const read = method === "GET" || method === "HEAD";
+  if (path === "/api/pos/online-store/appearance") return exactBrand && (read || method === "POST" || method === "PATCH");
+  if (path === "/api/pos/categories" || path === "/api/pos/product-config" || path === "/api/pos/products") return exactBrand && read;
+  if (/^\/api\/pos\/products\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/web$/i.test(path)) return exactBrand && (read || method === "PATCH");
+  if (path === "/api/pos/product-images") return exactBrand && method === "POST" && query.getAll("purpose").length === 1 && query.get("purpose") === "web";
+  if (path === "/api/pos/storefront-videos") return exactBrand && method === "POST";
   if (method === "GET" || method === "HEAD") return readPaths.has(path);
   // The normal, authenticated first-operator flow accepts the PIN from the
   // user and hashes it server-side. PATCH and all other mutations stay closed.
