@@ -45,12 +45,12 @@ export function atelierContent(appearance:Appearance,mediaBase:string,slug:strin
  return {
   testPreview,hero,featured,categories,wholesale,videos,
   heroImage:image(hero?.image),heroMobileImage:image(heroLayout?.mobileImage),heroLayout,
-  categoryEntries:categories?.entries.filter(e=>!!e.title).map(e=>({...e,image:image(e.image)}))??[],
+  categoryEntries:categories?.entries.map((e,editorEntry)=>({...e,editorEntry,image:image(e.image)})).filter(e=>!!e.title)??[],
   wholesaleImage:image(wholesale?.image),
-  videoEntries:(videos?.entries as VideoEntry[]|undefined)?.map(e=>{
+  videoEntries:(videos?.entries as VideoEntry[]|undefined)?.map((e,editorEntry)=>{
    const path=e.videoPath??'';
    const source=path.startsWith(slug+'/web/')?mediaUrl(mediaBase,path):path;
-   return {...e,source,image:image(e.image)};
+   return {...e,editorEntry,source,image:image(e.image)};
   }).filter(e=>ownedVideo(e.source,mediaBase,slug)).slice(0,4)??[],
   logo:image(appearance.logo)??'/atelier/magenta-logo.png',image,copy,
  };

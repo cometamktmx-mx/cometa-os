@@ -1,17 +1,20 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import { newsletterConsentText } from './newsletter-contract';
+import {movementDesignStyle,movementImageStyle,type MovementImageLayout} from '../../../packages/own-storefront/movement-style';
+import type {ElementDesign} from '../../../packages/own-storefront/design-contract';
 
-type Props = { title: string; text: string; image: string; policy: string; policyHash: string; delayMs: number };
+type Props = { title: string; text: string; image: string; policy: string; policyHash: string; delayMs: number; preview?: boolean; imageLayout?:MovementImageLayout; design?:ElementDesign };
 const storageKey = 'magenta-preview.newsletter.dismissed.v1';
 const focusable = 'button:not([disabled]),input:not([disabled]),summary,a[href]';
 
-export function NewsletterPopup({ title, text, image, policy, policyHash, delayMs }: Props) {
-  const [open, setOpen] = useState(false), [email, setEmail] = useState(''), [consent, setConsent] = useState(false);
+export function NewsletterPopup({ title, text, image, policy, policyHash, delayMs, preview = false, imageLayout, design }: Props) {
+  const [open, setOpen] = useState(preview), [email, setEmail] = useState(''), [consent, setConsent] = useState(false);
   const [status, setStatus] = useState<'idle'|'sending'|'saved'|'error'>('idle'), [message, setMessage] = useState('');
   const dialog = useRef<HTMLDivElement>(null), previousFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
+    if (preview) return;
     let active = true, interacted = false, timer: ReturnType<typeof setTimeout> | undefined;
     const abort = new AbortController();
     try { if (localStorage.getItem(storageKey)) return; } catch { return; }
@@ -37,10 +40,10 @@ export function NewsletterPopup({ title, text, image, policy, policyHash, delayM
       }, delayMs);
     }).catch(() => {});
     return () => { active = false; abort.abort(); if (timer) clearTimeout(timer); document.removeEventListener('pointerdown', interact, true); document.removeEventListener('keydown', interact, true); };
-  }, [delayMs]);
+  }, [delayMs, preview]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || preview) return;
     previousFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const current = dialog.current;
     current?.querySelector<HTMLElement>('[data-newsletter-close]')?.focus();
@@ -56,11 +59,11 @@ export function NewsletterPopup({ title, text, image, policy, policyHash, delayM
     };
     document.addEventListener('keydown', keydown);
     return () => { document.removeEventListener('keydown', keydown); previousFocus.current?.focus(); };
-  }, [open]);
+  }, [open, preview]);
 
-  function close() { try { localStorage.setItem(storageKey, '1'); } catch { /* the current dialog still closes */ } setOpen(false); }
+  function close() { if (preview) return; try { localStorage.setItem(storageKey, '1'); } catch { /* the current dialog still closes */ } setOpen(false); }
   async function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (status === 'sending' || !consent) return;
+    event.preventDefault(); if (preview || status === 'sending' || !consent) return;
     setStatus('sending'); setMessage('');
     try {
       const response = await fetch('/api/newsletter', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, consent, policyHash }) });
@@ -71,14 +74,15 @@ export function NewsletterPopup({ title, text, image, policy, policyHash, delayM
     } catch (error) { setStatus('error'); setMessage(error instanceof Error ? error.message : 'No se pudo guardar tu solicitud.'); }
   }
   if (!open) return null;
+  const designStyle=movementDesignStyle(design);
   return <div className="movement-newsletter-backdrop">
-    <div className="movement-newsletter" role="dialog" aria-modal="true" aria-labelledby="movement-newsletter-title" ref={dialog}>
+    <div className={"movement-newsletter"+(designStyle?" movement-design":"")} style={designStyle} data-design-bg={!!designStyle&&!!design?.background||undefined} data-design-color={!!designStyle&&!!design?.color||undefined} data-design-font={!!designStyle&&design?.font!=='inherit'||undefined} data-design-button-bg={!!designStyle&&!!design?.buttonColor||undefined} data-design-button-color={!!designStyle&&!!design?.buttonText||undefined} role="dialog" aria-modal="true" aria-labelledby="movement-newsletter-title" ref={dialog}>
       <button className="movement-newsletter-close" type="button" data-newsletter-close aria-label="Cerrar" onClick={close}>×</button>
-      {image ? <img className="movement-newsletter-image" src={image} alt="" /> : <div className="movement-newsletter-empty" aria-hidden="true" />}
+      {image ? <picture data-editor-part="image" className="movement-newsletter-media" style={movementImageStyle(imageLayout)}>{imageLayout?.mobileImage&&<source media="(max-width: 700px)" srcSet={imageLayout.mobileImage}/>}<img className="movement-newsletter-image" src={image} alt="" /></picture> : <div data-editor-part="image" className="movement-newsletter-empty" aria-hidden="true" />}
       <div className="movement-newsletter-copy">
         <p className="movement-newsletter-kicker">MAGENTA FITWEAR · PRUEBAS</p>
-        <h2 id="movement-newsletter-title">{title || 'Entra en el movimiento.'}</h2>
-        <p>{text || 'Conoce las novedades de Magenta.'}</p>
+        <h2 data-editor-part="title" id="movement-newsletter-title">{title || 'Entra en el movimiento.'}</h2>
+        <p data-editor-part="description">{text || 'Conoce las novedades de Magenta.'}</p>
         {status === 'saved' ? <p role="status">Tu registro de prueba quedó guardado.</p> : <form onSubmit={submit}>
           <label htmlFor="movement-newsletter-email">Correo de prueba</label>
           <input id="movement-newsletter-email" type="email" required maxLength={254} autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="nombre@example.test" />

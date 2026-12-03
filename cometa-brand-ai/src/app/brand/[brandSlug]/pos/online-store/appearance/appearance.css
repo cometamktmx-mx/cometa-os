@@ -8,3 +8,6 @@
 .ae-element-list{flex:1;display:grid}.ae-element-list button{text-align:left}.ae-row-children{align-items:flex-start}
 
 .ae-product-options{display:grid;grid-template-columns:1fr 1fr;gap:8px}.ae-product-options button{display:flex;flex-direction:column;text-align:left;padding:8px;border:1px solid #dce3e9;background:white;border-radius:8px;min-width:0}.ae-product-options button[aria-pressed=true]{border:2px solid #16bdd6}.ae-product-options img{width:100%;height:110px;object-fit:cover}.ae-product-options strong{font-size:12px;margin-top:8px}.ae-preparation{padding:16px;border-top:1px solid #dce3e9;font-size:12px}.ae-preparation article{padding:12px 0;border-bottom:1px solid #dce3e9}.ae-preparation article img{float:left;margin-right:8px}.ae-preparation p{clear:both;padding-top:8px}.ae-preparation a{color:#075b80}
+
+/* 390px is the viewport width, excluding the preview frame border. */
+.appearance-admin .ae-frame.phone{box-sizing:content-box}

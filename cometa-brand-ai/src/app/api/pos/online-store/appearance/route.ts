@@ -35,8 +35,8 @@ export async function GET(request: Request) {
       }
       return ok({ media: paths });
     }
-    if (query.get("preview") === "catalog") {
-      const result = await c.admin.rpc("brand_storefront_catalog_m4", { p_brand_slug: c.brand.slug, p_query: {} });
+    if (query.get("preview") === "catalog" || query.get("preview") === "home") {
+      const result = await c.admin.rpc("brand_storefront_catalog_m4", { p_brand_slug: c.brand.slug, p_query: query.get("preview") === "home" ? { page: 1, perPage: 48, sort: "newest" } : {} });
       if (result.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar el catálogo.");
       return ok({ preview: result.data });
     }
@@ -53,7 +53,22 @@ export async function GET(request: Request) {
     const candidates = await c.admin.from("pos_products").select("id,name,active,image_url").eq("brand_slug", c.brand.slug).ilike("name", `%${search.replace(/[%_]/g, "")}%`).order("name").order("id").limit(100);
     if (record.error || candidates.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar Apariencia.");
     const draft = record.data ? parseAppearance(record.data.draft, c.brand.slug) : { ...emptyAppearance(), name: c.brand.name };
-    const selected = draft.sections.flatMap(s => s.entries.map(e => e.productId)).filter(Boolean);
+    // A broken or missing public document must not prevent editing the draft.
+    let published = null;
+    try { if (record.data?.published) published = parseAppearance(record.data.published, c.brand.slug); } catch { /* The public view is unavailable until repaired. */ }
+    const selected = [...draft.sections, ...(published?.sections ?? [])].flatMap(s => s.entries.map(e => e.productId)).filter(Boolean);
+    // Use the same public RPC as the storefront, narrowed to fields the renderer needs.
+    const publicSettings = await c.admin.rpc("store_public_settings_m7", { p_brand: c.brand.slug });
+    const object = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+    const text = (value: unknown): string => typeof value === "string" ? value : "";
+    const source = !publicSettings.error && publicSettings.data && typeof publicSettings.data === "object" && !Array.isArray(publicSettings.data) ? object(publicSettings.data) : null;
+    const policies = object(source?.policies), pickup = object(source?.pickup), payments = object(source?.payments);
+    const presentationSettings = source ? {
+      name: text(source.name), email: text(source.email), phone: text(source.phone), address: text(source.address),
+      policies: { privacy: text(policies.privacy), returns: text(policies.returns), terms: text(policies.terms) },
+      pickup: { enabled: pickup.enabled === true, hours: text(pickup.hours) },
+      payments: { stripe: payments.stripe === true },
+    } : null;
     const cards = await c.admin.rpc("brand_storefront_cards_m3", { p_brand_slug: c.brand.slug, p_ids: [...new Set([...selected, ...(candidates.data ?? []).map(p => p.id)])] });
     if (cards.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudieron verificar los productos publicados.");
     const service = await readOnlineStoreService(c.admin, c.brand.id);
@@ -67,7 +82,7 @@ export async function GET(request: Request) {
     const preparation = (candidates.data ?? []).map(p => ({ id:p.id, name:p.name, image:typeof p.image_url === "string" && p.image_url.startsWith(mediaBase+c.brand.slug+"/") ? p.image_url : null, reasons: [!p.active ? "Producto inactivo" : "", !channels.data?.some(v=>v.product_id===p.id&&v.online_requested) ? "Selecciona Tienda online en Canales de venta" : "", !contents.data?.some(v=>v.product_id===p.id&&v.published_revision!==null) ? "Prepara y publica su Ficha web" : "", service.status!=="enabled" ? "Servicio de tienda no habilitado" : ""].filter(Boolean) }));
     let storeUrl: string | null = null;
     try { const urls: unknown = JSON.parse(process.env.OWN_STOREFRONT_URLS || "{}"); if (urls && typeof urls === "object") { const value = (urls as Record<string, unknown>)[c.brand.slug]; if (typeof value === "string") { const url = new URL(value); if (url.protocol === "https:" && !url.username && !url.password) storeUrl = url.origin; } } } catch { /* Unconfigured public URL is not a working connection. */ }
-    return ok({ storeUrl, revision: record.data?.revision ?? 0, draft, publishedRevision: record.data?.published_revision ?? null, products: cards.data ?? [], preparation, service: service.status, mediaBase });
+    return ok({ storeUrl, revision: record.data?.revision ?? 0, draft, published, presentationSettings, publishedRevision: record.data?.published_revision ?? null, products: cards.data ?? [], preparation, service: service.status, mediaBase });
   } catch (e) { return privateResponse(handlePosError(e)); }
 }
 // Selecting a legacy catalog photograph creates an immutable web copy. It never

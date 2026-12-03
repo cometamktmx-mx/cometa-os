@@ -12,7 +12,8 @@ function load(file, deps = {}) {
   return module.exports;
 }
 const contract = load('apps/magenta-storefront/lib/newsletter-contract.ts');
-assert.match(fs.readFileSync('apps/magenta-storefront/app/page.tsx', 'utf8'), /atelierContent\(appearance, mediaBase, slug\)\.image\(newsletter\.image\)/);
+assert.match(fs.readFileSync('apps/magenta-storefront/app/page.tsx', 'utf8'), /content\.image\(newsletter\.image\)/);
+assert.match(fs.readFileSync('apps/magenta-storefront/app/page.tsx', 'utf8'), /movementImageLayout\(newsletter\.image,newsletter\.mediaLayout\?\?appearance\.mediaLayout,content\.image\)/);
 assert.ok(fs.readFileSync('supabase/migrations/20261203174500_store_newsletter_m11.sql', 'utf8').includes(contract.newsletterConsentText));
 assert.equal(contract.newsletterTestPreview(env), true);
 for (const [key, value] of [['VERCEL_ENV','production'], ['STOREFRONT_PAYMENTS_MODE','live'], ['STOREFRONT_LIVE_ENABLED','true'], ['STOREFRONT_BRAND_SLUG','other'], ['STOREFRONT_SUPABASE_URL','https://ephmrsjnpkcgddulvckj.supabase.co/extra']]) {

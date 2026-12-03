@@ -13,7 +13,7 @@ export function parseProductConfig(value: unknown): ProductConfig {
     return { kind: b.kind as typeof productBlocks[number], enabled: b.enabled as boolean };
   });
   if (new Set(blocks.map(b => b.kind)).size !== productBlocks.length || !Number.isInteger(o.gap) || Number(o.gap) < 8 || Number(o.gap) > 48 || !["compact", "grid"].includes(String(o.gallery)) || !["cover", "contain"].includes(String(o.fit)) || typeof o.sticky !== "boolean") return fail();
-  const label = (x: unknown) => typeof x === "string" && x.trim().length > 0 && x.length <= 80 ? x.trim() : fail();
+  const label = (x: unknown) => typeof x === "string" && x.trim().length > 0 && x.length <= 80 ? x : fail();
   return { blocks, gap: Number(o.gap), gallery: o.gallery as ProductConfig["gallery"], fit: o.fit as ProductConfig["fit"], sticky: o.sticky, buyText: label(o.buyText), guideText: label(o.guideText), relatedText: label(o.relatedText) };
 }
 export type PublicVariant = { id: string; name: string; price: number; available: boolean | null; options: Record<string, string> };

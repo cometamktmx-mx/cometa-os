@@ -40,14 +40,19 @@ export function safeLink(value: string): boolean {
 export function parseAppearance(value: unknown, slug: string): Appearance {
   const fail = (): never => { throw new Error("APPEARANCE_INVALID"); };
   const object = (x: unknown): Record<string, unknown> => x && typeof x === "object" && !Array.isArray(x) ? x as Record<string, unknown> : fail();
-  const text = (x: unknown, max = 2000) => typeof x === "string" && x.length <= max ? x.trim() : fail();
+  // Text is user content: parsing an existing document must not silently
+  // remove whitespace when a different field is edited and the draft saved.
+  const text = (x: unknown, max = 2000) => typeof x === "string" && x.length <= max ? x : fail();
+  // Keep the existing canonicalization and allowlists for security-sensitive
+  // identifiers, media paths, colors and links.
+  const canonical = (x: unknown, max = 2000) => text(x, max).trim();
   const bool = (x: unknown) => typeof x === "boolean" ? x : fail();
   const array = (x: unknown, max: number): unknown[] => Array.isArray(x) && x.length <= max ? x : fail();
-  const media = (x: unknown) => { const s = text(x, 250); return !s || (s.startsWith(slug + "/web/") && /^[a-zA-Z0-9/_-]+\.(jpg|jpeg|png|webp)$/.test(s)) ? s : fail(); };
-  const video = (x: unknown) => { const s = text(x, 250); return !s || isOwnedStorefrontVideo(s, slug) ? s : fail(); };
-  const social = (x: unknown) => { const s = text(x, 1000); if (!s) return s; try { const u = new URL(s); return u.protocol === "https:" && !u.username && !u.password ? s : fail(); } catch { return fail(); } };
-  const link = (x: unknown) => { const s = text(x, 1000); return safeLink(s) ? s : fail(); };
-  const color = (x: unknown) => { const s = text(x, 7); return /^#[a-fA-F0-9]{6}$/.test(s) ? s : fail(); };
+  const media = (x: unknown) => { const s = canonical(x, 250); return !s || (s.startsWith(slug + "/web/") && /^[a-zA-Z0-9/_-]+\.(jpg|jpeg|png|webp)$/.test(s)) ? s : fail(); };
+  const video = (x: unknown) => { const s = canonical(x, 250); return !s || isOwnedStorefrontVideo(s, slug) ? s : fail(); };
+  const social = (x: unknown) => { const s = canonical(x, 1000); if (!s) return s; try { const u = new URL(s); return u.protocol === "https:" && !u.username && !u.password ? s : fail(); } catch { return fail(); } };
+  const link = (x: unknown) => { const s = canonical(x, 1000); return safeLink(s) ? s : fail(); };
+  const color = (x: unknown) => { const s = canonical(x, 7); return /^#[a-fA-F0-9]{6}$/.test(s) ? s : fail(); };
   const o = object(value);
   if (o.schemaVersion !== undefined && o.schemaVersion !== 2) fail();
   if (o.template !== undefined && (object(o.template).id !== 'atelier' || object(o.template).version !== 1)) fail();
@@ -83,7 +88,7 @@ export function parseAppearance(value: unknown, slug: string): Appearance {
     ...(s.buttonLabel === undefined ? {} : {buttonLabel:text(s.buttonLabel,80)}),
     ...(s.mediaLayout === undefined ? {} : {mediaLayout:parseAppearance({...o,sections:sectionKinds.map(kind=>({kind,enabled:false,title:'',text:'',image:'',url:'',entries:[]})),schemaVersion:undefined,mediaLayout:s.mediaLayout},slug).mediaLayout}),
     kind: s.kind as SectionKind, enabled: bool(s.enabled), title: text(s.title, 150), text: text(s.text), image: media(s.image), url: link(s.url),
-    entries: array(s.entries, 12).map(x => { const e = object(x); const id = text(e.productId, 36); if (id && !/^[0-9a-f-]{36}$/i.test(id)) fail(); return { title: text(e.title, 150), text: text(e.text), image: media(e.image), url: link(e.url), productId: id, ...(e.videoPath === undefined ? {} : {videoPath:video(e.videoPath)}), ...(e.socialUrl === undefined ? {} : {socialUrl:social(e.socialUrl)}) }; }),
+    entries: array(s.entries, 12).map(x => { const e = object(x); const id = canonical(e.productId, 36); if (id && !/^[0-9a-f-]{36}$/i.test(id)) fail(); return { title: text(e.title, 150), text: text(e.text), image: media(e.image), url: link(e.url), productId: id, ...(e.videoPath === undefined ? {} : {videoPath:video(e.videoPath)}), ...(e.socialUrl === undefined ? {} : {socialUrl:social(e.socialUrl)}) }; }),
   }; });
   if (o.schemaVersion === 2 ? new Set(sections.map(s=>s.id)).size !== sections.length : sections.length !== 11 || new Set(sections.map(s => s.kind)).size !== 11) fail();
   for (const s of sections) { const ids = s.entries.map(e => e.productId).filter(Boolean); if (s.kind !== "videos" && new Set(ids).size !== ids.length) fail(); }

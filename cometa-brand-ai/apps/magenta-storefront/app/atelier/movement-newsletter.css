@@ -11,3 +11,22 @@
 @keyframes movement-dialog-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
 @media(max-width:700px){.movement-newsletter-backdrop{padding:12px}.movement-newsletter{display:flex;flex-direction:column;max-height:calc(100dvh - 24px)}.movement-newsletter-image,.movement-newsletter-empty{height:145px;min-height:145px;object-position:center 35%}.movement-newsletter-copy{padding:24px;gap:10px}.movement-newsletter-copy h2{font-size:40px}.movement-newsletter-close{background:#252122b3;border-radius:50%}}
 @media(prefers-reduced-motion:reduce){.movement-newsletter-backdrop{animation:none}}
+.movement-newsletter-media{display:block;min-width:0;min-height:420px}
+.movement-newsletter-media .movement-newsletter-image{object-position:var(--movement-image-x,50%) var(--movement-image-y,50%)}
+.movement-newsletter.movement-design[data-design-bg]{background:var(--movement-design-bg)}
+.movement-newsletter.movement-design[data-design-color]{color:var(--movement-design-color)}
+.movement-newsletter.movement-design{text-align:var(--movement-design-align);font-size:var(--movement-design-text)}
+.movement-newsletter.movement-design .movement-newsletter-copy{padding-block:var(--movement-design-padding)}
+.movement-newsletter.movement-design h2{font-size:var(--movement-design-title)}
+.movement-newsletter.movement-design[data-design-font] h2{font-family:var(--movement-design-font)}
+.movement-newsletter.movement-design .movement-newsletter-copy p{font-size:var(--movement-design-text)}
+.movement-newsletter.movement-design form button[type=submit]{border-radius:var(--movement-design-button-radius)}
+.movement-newsletter.movement-design[data-design-button-bg] form button[type=submit]{background:var(--movement-design-button-bg)}
+.movement-newsletter.movement-design[data-design-button-color] form button[type=submit]{color:var(--movement-design-button-color)}
+@media(max-width:700px){
+ .movement-newsletter-media{height:145px;min-height:145px}
+ .movement-newsletter-media .movement-newsletter-image{object-position:var(--movement-image-mobile-x,50%) var(--movement-image-mobile-y,35%)}
+ .movement-newsletter.movement-design .movement-newsletter-copy{padding-block:var(--movement-design-padding-mobile)}
+ .movement-newsletter.movement-design h2{font-size:var(--movement-design-title-mobile)}
+ .movement-newsletter.movement-design .movement-newsletter-copy p{font-size:var(--movement-design-text-mobile)}
+}

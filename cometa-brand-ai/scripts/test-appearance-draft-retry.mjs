@@ -20,7 +20,7 @@ function mount(responses) {
     useCallback(fn, deps) { const i = cursor++; if (!slots[i] || !same(slots[i].deps, deps)) slots[i] = { deps, fn }; return slots[i].fn; },
     useEffect(fn, deps) { const i = cursor++, old = slots[i]; if (!old || !same(old.deps, deps)) { slots[i] = { deps }; effects.push(() => { old?.cleanup?.(); slots[i].cleanup = fn(); }); } },
   };
-  const transport = async (url, init) => { calls.push({ url, method: init?.method ?? 'GET' }); const next = responses.shift(); assert.ok(next, 'unexpected request'); return next; };
+  const transport = async (url, init) => { calls.push({ url, method: init?.method ?? 'GET', body: init?.body }); const next = responses.shift(); assert.ok(next, 'unexpected request'); return next; };
   const module = { exports: {} };
   vm.runInNewContext(source, { module, exports: module.exports, setTimeout: () => 1, clearTimeout: () => {}, window: { addEventListener() {}, removeEventListener() {} }, require: name => {
     if (name === 'react') return hooks;
@@ -60,6 +60,45 @@ assert.equal(view.record.revision, 2);
 assert.equal(view.pending, true);
 assert.deepEqual(conflict.calls.map(call => call.method), ['GET', 'GET']);
 
+// A normal edit to a legacy document must stay in its original format through
+// the actual PATCH. A conversion attempt must not alter the draft or be sent.
+const legacy = mount([
+  response(200, fixture), response(200, fixture),
+  response(200, { ok: true, appearance: { revision: 2, publishedRevision: 1 } }),
+]);
+legacy.render(); await flush(); view = legacy.render();
+view.change({ ...view.record.draft, name: 'Texto editado' }); view = legacy.render();
+assert.equal(view.record.draft.schemaVersion, undefined);
+assert.equal(view.record.draft.name, 'Texto editado');
+await view.recover(); view = legacy.render();
+assert.deepEqual(legacy.calls.map(call => call.method), ['GET', 'GET', 'PATCH']);
+const submittedLegacy = JSON.parse(legacy.calls[2].body);
+assert.equal(submittedLegacy.document.name, 'Texto editado');
+assert.equal(submittedLegacy.document.schemaVersion, undefined);
+assert.equal(submittedLegacy.publish, false);
+const beforeConversion = view.record.draft;
+view.change({ ...beforeConversion, schemaVersion: 2 }); view = legacy.render();
+assert.equal(view.record.draft, beforeConversion);
+assert.match(view.error, /copia recuperable/);
+assert.equal(view.status, 'Conversión detenida');
+assert.equal(legacy.calls.length, 3);
+
+// A concurrent older server version must not be overwritten by keeping a
+// newer-format local draft through conflict resolution.
+const versionConflict = mount([
+  response(200, { ...fixture, draft: { ...fixture.draft, schemaVersion: 2 } }),
+  response(200, { ...fixture, revision: 2, draft: { ...fixture.draft, name: 'Borrador anterior del servidor' } }),
+]);
+versionConflict.render(); await flush(); view = versionConflict.render();
+view.change({ ...view.record.draft, name: 'Edición local v2' }); view = versionConflict.render();
+await view.recover(); view = versionConflict.render();
+view.resolve(true); view = versionConflict.render();
+assert.equal(view.record.revision, 1);
+assert.equal(view.record.draft.name, 'Edición local v2');
+assert.equal(view.conflict?.revision, 2);
+assert.match(view.error, /copia recuperable/);
+assert.deepEqual(versionConflict.calls.map(call => call.method), ['GET', 'GET']);
+
 for (const [status, code, expected] of [
   [401, 'POS_STAFF_SESSION_REQUIRED', /operador.*PIN/], [401, 'POS_UNAUTHORIZED', /Inicia sesión/],
   [403, 'POS_WEB_DENIED', /administradora/], [403, 'POS_STAFF_PERMISSION_REQUIRED', /operador.*permiso/],
@@ -69,4 +108,4 @@ for (const [status, code, expected] of [
   instance.render(); await flush(); const state = instance.render();
   assert.match(state.error, expected); assert.doesNotMatch(state.error, /PRIVATE DETAIL/);
 }
-console.log('PASS Appearance hook: first GET failure then successful retry installs the draft, preserves concurrent edits and reports safe actionable errors.');
+console.log('PASS Appearance hook: retry, conflicts, safe errors and legacy draft format protection.');

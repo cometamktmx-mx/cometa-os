@@ -104,3 +104,45 @@ Archivos modificados o preparados y su finalidad:
 - `supabase/migrations/20261203174500_store_newsletter_m11.sql` y `supabase/rollbacks/20261203174500_store_newsletter_m11.sql` contienen migración y reversión. Las pruebas nuevas o ampliadas están en `scripts/test-{appearance-visual-contract,magenta-movement-home,magenta-movement-render,magenta-newsletter,magenta-release-gates,product-initial-web,storefront-video,video-poster-client,web-image-optimize}.mjs`.
 - Pendiente de material y validación: originales autorizados para banner de escritorio y móvil, colecciones, fotos por producto y color, mayoreo, newsletter y cuatro videos con su relación real de producto o colección y publicaciones sociales opcionales; catálogo, precios y políticas reales; prueba con pedido histórico real de WhatsApp; perfil de comprador real si se decide construir autenticación propia; controles productivos y validación de diseño a 390, 768 y 1440 px. No se debe presentar el perfil visual de la referencia como una cuenta de comprador ya existente.
 - Incidente de observación: durante una captura de Chrome para la vista móvil, DevTools se abrió en la pestaña de cookies que conservaba la sesión previa, y la captura de la herramienta mostró fragmentos truncados de valores de sesión de Vercel y del storefront de pruebas. No se registran los valores. Se cambió inmediatamente al panel Elements y las capturas posteriores se hicieron de la página, sin DevTools. La limitación de la observación segura sigue siendo operativa y no una garantía automática; el propietario puede cerrar/revocar las sesiones afectadas antes de manejar credenciales LIVE. No se volvió a manipular el bypass anterior.
+
+## Unificación de la vista previa Movimiento
+
+- La divergencia provenía de dos árboles React distintos: Apariencia renderizaba `StoreHome`, que conservaba la composición Atelier, mientras que el storefront usaba `AtelierStore` y las hojas Movimiento. Importar esas hojas al editor sin compartir la estructura no habría resuelto la diferencia. El código preparado extrae una presentación común con adaptadores separados para la tienda y el editor; conserva el documento de cada entorno y no publica automáticamente.
+- La versión de formato anterior del borrador se conserva durante las ediciones ordinarias: no se convierte automáticamente a v2. Los intentos de conversión se detienen antes de instalarse o guardarse mientras no exista una copia recuperable. No se ha creado una copia para conversión porque esta corrección no necesita transformar el borrador. También se preservan espacios y saltos de línea del texto libre durante las lecturas y guardados, manteniendo las validaciones de enlaces, medios e identificadores.
+- El editor preparado distingue el borrador de la versión publicada de solo lectura. La vista pública ausente o inválida no se sustituye por el borrador. Newsletter reutiliza el pop-up de tienda en modo inerte dentro del editor. La sección de selección permite preparar productos con su precio habitual; no se afirman descuentos sin datos de rebajas verificables. Las referencias gráficas y el ZIP permanecen excluidos y no se usan como medios públicos.
+- En el editor Movimiento se ocultan los controles globales heredados de color, tipografía y espaciado, la entrada de marca y su texto, y la restauración global del diseño, pues no se aplican a esta portada. Tampoco se ofrece el diseño genérico de encabezado, pie, catálogo, producto, bolsa o secciones no representadas por Movimiento, ni el orden y visibilidad de bloques de catálogo y bolsa. Sus datos se preservan en el documento. Permanecen los controles específicos compatibles de encabezado y pie, la preferencia de movimiento, el diseño y encuadre de las secciones compatibles, y los ajustes propios de catálogo y producto.
+
+Archivos de esta corrección y finalidad:
+
+- `packages/own-storefront/movement-home.tsx`: estructura visual compartida de la portada, encabezado y pie entre tienda y editor.
+- `packages/own-storefront/movement-style.ts`: adaptación validada de diseño y encuadre responsive para la presentación compartida.
+- `apps/magenta-storefront/app/page.tsx`: transmite al newsletter público el diseño y encuadre configurados en el mismo documento.
+- `apps/magenta-storefront/app/atelier/movement-home.css`: aplica en la portada común los controles validados de diseño y encuadre responsive.
+- `apps/magenta-storefront/app/atelier/movement-newsletter.css`: aplica los mismos controles al pop-up de tienda y del editor.
+- `apps/magenta-storefront/lib/atelier-store.tsx`: adaptador servidor que obtiene datos públicos para la presentación común.
+- `apps/magenta-storefront/lib/atelier-content.ts`: conserva el índice original de cada entrada para seleccionar correctamente elementos de contenido idéntico.
+- `apps/magenta-storefront/lib/atelier-controls.tsx`: controles compartidos, tratamiento del documento de iframe y modo de vista previa sin efectos de bolsa.
+- `apps/magenta-storefront/lib/newsletter-popup.tsx`: mismo pop-up con modo inerte para el editor y marcadores de selección.
+- `next.config.ts`: incorpora al build las hojas fuente de tienda y el logo para utilizarlos dentro del iframe, sin duplicar las hojas visuales.
+- `src/app/api/pos/online-store/appearance/route.ts`: entrega la versión publicada y los ajustes públicos necesarios tras las comprobaciones existentes de acceso y marca; solicita el catálogo de home con los mismos parámetros que la tienda.
+- `src/app/brand/[brandSlug]/pos/online-store/appearance/visual-editor.tsx`: conecta el editor a la presentación común, conserva selección por identificador y ofrece comparación de versiones.
+- `src/app/brand/[brandSlug]/pos/online-store/appearance/appearance-editor.tsx`: oculta los controles heredados que Movimiento aún no implementa y conserva los ajustes específicos compatibles.
+- `src/app/brand/[brandSlug]/pos/online-store/appearance/design-controls.tsx`: muestra los colores de referencia Movimiento como valor inicial visual de los selectores, sin escribir el documento al abrirlos.
+- `src/app/brand/[brandSlug]/pos/online-store/appearance/appearance.css`: ajustes del marco de vista previa, incluida la anchura móvil.
+- `src/app/brand/[brandSlug]/pos/online-store/appearance/appearance-preview.ts`: separación entre borrador editable y publicación de solo lectura.
+- `src/app/brand/[brandSlug]/pos/online-store/appearance/use-appearance-draft.ts`: conserva el formato y bloquea conversiones sin respaldo; mantiene la recuperación y los datos de vista previa.
+- `packages/own-storefront/contract.ts`: preserva el texto libre de Apariencia al validar el documento.
+- `packages/own-storefront/catalog-contract.ts`: preserva textos de catálogo dentro de Apariencia.
+- `packages/own-storefront/product-contract.ts`: preserva etiquetas de ficha dentro de Apariencia.
+- `scripts/test-appearance-draft-retry.mjs`: cubre reintento, conflictos y bloqueo de conversión sin respaldo.
+- `scripts/test-appearance-roundtrip.mjs`: comprueba conservación del texto y validaciones de seguridad en la ida y vuelta de Apariencia.
+- `scripts/test-appearance-preview-snapshot.mjs`: comprueba la separación entre borrador y publicada y el modo de solo lectura.
+- `scripts/test-magenta-movement-render.mjs`: comprueba render compartido, orden e identificadores de secciones, newsletter inerte y controles de vista previa.
+- `scripts/test-magenta-newsletter.mjs`: comprueba el uso de la imagen y encuadre configurados para el newsletter público, además de sus salvaguardas existentes.
+- `scripts/test-atelier-controls.mjs`: actualiza el fixture del encabezado y conserva las comprobaciones de navegación y bolsa.
+- `scripts/test-storefront-m3-contract.mjs`: incorpora al ejecutor la dependencia existente del contrato de video.
+- `docs/magenta-preparacion-preview-20261201.md`: registra el contexto, los cambios y sus límites.
+
+Las compilaciones aisladas de administración y tienda, y las pruebas dirigidas de esta corrección pasaron, incluidas selección de entradas duplicadas, permisos y aislamiento de Preview, y presentación de pedidos. El build local de tienda advirtió que omitió 27 dependencias del artefacto standalone por el enlace simbólico externo temporal de dependencias; esta advertencia no establece el resultado del build de Vercel. La equivalencia visual en los dos despliegues, escritorio y 390 px, y las capturas comparables siguen pendientes hasta comprobar las Preview correspondientes. No se ha verificado material original ni catálogo real con esta corrección.
+
+`test-magenta-release-gates.mjs` y `test-storefront-video.mjs` pasaron con fixtures sintéticos. No se ejecutó `test-atelier-functional-preview.mjs` porque falta su archivo local de evidencia `.next/magenta-functional/.../environment.json`; ninguna de estas pruebas sustituye la revisión integrada en las Preview.

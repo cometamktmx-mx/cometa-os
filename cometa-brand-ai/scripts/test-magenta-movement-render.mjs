@@ -16,18 +16,31 @@ const catalog=[{id,name:'Producto seleccionado',min:100,max:100,currency:'MXN',a
 const settings={name:'Tienda de prueba',policies:{},payments:{stripe:false},pickup:{enabled:false},shipping:{enabled:false},tiers:[]};
 const store={slug:'fixture',client:{rpc:async name=>name==='store_brand_context_m6'?{data:{brandId:'brand'},error:null}:name==='store_public_settings_m7'?{data:settings,error:null}:{data:{products:catalog},error:null}}};
 const controlsModule={exports:{}};
-vm.runInNewContext(transpile('apps/magenta-storefront/lib/atelier-controls.tsx'),{module:controlsModule,exports:controlsModule.exports,URL,require:name=>name==='next/link'?{__esModule:true,default:({href,children,...props})=>elem('a',{href,...props},children)}:name==='./atelier-logo'?{AtelierLogo:()=>elem('span',{'data-logo':true},'Logo original')}:name==='../../../packages/own-storefront/bag'?{}:name==='../../../packages/own-storefront/checkout-contract'?{}:require(name)});
+vm.runInNewContext(transpile('apps/magenta-storefront/lib/atelier-controls.tsx'),{module:controlsModule,exports:controlsModule.exports,URL,require:name=>name==='next/link'?{__esModule:true,default:({href,children,...props})=>elem('a',{href,...props},children)}:name==='./atelier-logo'?{AtelierLogo:()=>elem('span',{'data-logo':true},'Logo original')}:name==='../../../packages/own-storefront/movement-style'?loadPackage('movement-style'):name==='../../../packages/own-storefront/bag'?{}:name==='../../../packages/own-storefront/checkout-contract'?{}:require(name)});
+const link={__esModule:true,default:({href,children,...props})=>elem('a',{href,...props},children)};
+const newsletterModule={exports:{}};
+vm.runInNewContext(transpile('apps/magenta-storefront/lib/newsletter-popup.tsx'),{module:newsletterModule,exports:newsletterModule.exports,require:name=>name==='./newsletter-contract'?{newsletterConsentText:'Consentimiento'}:name==='../../../packages/own-storefront/movement-style'?loadPackage('movement-style'):require(name)});
+const movementMocks={
+ 'react':React,
+ 'react/jsx-runtime':require('react/jsx-runtime'),
+ 'next/link':link,
+ '../../apps/magenta-storefront/lib/atelier-logo':{AtelierLogo:()=>elem('span',{'data-logo':true},'Logo original')},
+ '../../apps/magenta-storefront/lib/atelier-content':contentModule.exports,
+ '../../apps/magenta-storefront/lib/newsletter-popup':newsletterModule.exports,
+ '../../apps/magenta-storefront/lib/atelier-controls':{AtelierHeader:controlsModule.exports.AtelierHeader,AtelierIcon:()=>null,AtelierMotion:()=>null,AtelierProductImage:controlsModule.exports.AtelierProductImage,AtelierVideos:({videos})=>elem('div',{'data-videos':videos.length,'data-video-mobile':videos[0]?.posterLayout?.mobileImage,'data-video-x':videos[0]?.posterLayout?.x},videos.map(v=>elem('p',{key:v.source+'|'+v.editorEntry,'data-editor-entry':v.editorEntry},v.title)))},
+ '../../apps/magenta-storefront/lib/atelier-reference.json':JSON.parse(fs.readFileSync('apps/magenta-storefront/lib/atelier-reference.json','utf8')),
+ './contract':contract,
+ './movement-style':loadPackage('movement-style'),
+ './section-registry':loadPackage('section-registry'),
+ './catalog':{CatalogCard:({product})=>elem('article',{'data-product':product.id},product.name)},
+ './catalog-contract':{defaultCatalog:()=>({})},
+};
+const movementModule={exports:{}};vm.runInNewContext(transpile('packages/own-storefront/movement-home.tsx'),{module:movementModule,exports:movementModule.exports,URL,Intl,Date,process:{env:{}},require:name=>{if(!(name in movementMocks))throw Error(name);return movementMocks[name];}});
 const mocks={
  'react/jsx-runtime':require('react/jsx-runtime'),
- 'next/link':{__esModule:true,default:({href,children,...props})=>elem('a',{href,...props},children)},
- './atelier-logo':{AtelierLogo:()=>elem('span',{},'Logo original')},
  './atelier-content':contentModule.exports,
- '../../../packages/own-storefront/contract':contract,
- '../../../packages/own-storefront/catalog':{CatalogCard:({product})=>elem('article',{'data-product':product.id},product.name)},
- '../../../packages/own-storefront/catalog-contract':{defaultCatalog:()=>({})},
+ '../../../packages/own-storefront/movement-home':movementModule.exports,
  './public-store':{publicStore:()=>store},
- './atelier-controls':{AtelierHeader:controlsModule.exports.AtelierHeader,AtelierIcon:()=>null,AtelierMotion:()=>null,AtelierProductImage:controlsModule.exports.AtelierProductImage,AtelierVideos:({videos})=>elem('div',{'data-videos':videos.length},videos.map(v=>elem('p',{key:v.source},v.title)))},
- './atelier-reference.json':JSON.parse(fs.readFileSync('apps/magenta-storefront/lib/atelier-reference.json','utf8')),
 };
 const homeModule={exports:{}};vm.runInNewContext(transpile('apps/magenta-storefront/lib/atelier-store.tsx'),{module:homeModule,exports:homeModule.exports,URL,Intl,Date,process:{env:{VERCEL_ENV:'preview',STOREFRONT_PAYMENTS_MODE:'test'}},require:name=>{if(!(name in mocks))throw Error(name);return mocks[name];}});
 const entry=(fields={})=>({title:'',text:'',image:'',url:'',productId:'',...fields}),section=(kind,fields={})=>({kind,enabled:true,title:'',text:'',image:'',url:'',entries:[],...fields});
@@ -55,7 +68,7 @@ const fallback=renderToStaticMarkup(await homeModule.exports.AtelierStore({...pr
 assert.match(fallback,/Producto sin foto/);assert.match(fallback,/Fotografía no disponible/);assert.doesNotMatch(fallback,/NO-ES-UNA-MONEDA/);
 let imageFailed=false;
 const isolatedControls={exports:{}};
-vm.runInNewContext(transpile('apps/magenta-storefront/lib/atelier-controls.tsx'),{module:isolatedControls,exports:isolatedControls.exports,URL,require:name=>name==='react'?{...React,useState:()=>[imageFailed,value=>{imageFailed=value;}]}:name==='next/link'?{__esModule:true,default:({href,children,...props})=>elem('a',{href,...props},children)}:name==='./atelier-logo'?{AtelierLogo:()=>elem('span',{'data-logo':true},'Logo original')}:name==='../../../packages/own-storefront/bag'?{}:name==='../../../packages/own-storefront/checkout-contract'?{}:require(name)});
+vm.runInNewContext(transpile('apps/magenta-storefront/lib/atelier-controls.tsx'),{module:isolatedControls,exports:isolatedControls.exports,URL,require:name=>name==='react'?{...React,useState:()=>[imageFailed,value=>{imageFailed=value;}]}:name==='next/link'?{__esModule:true,default:({href,children,...props})=>elem('a',{href,...props},children)}:name==='./atelier-logo'?{AtelierLogo:()=>elem('span',{'data-logo':true},'Logo original')}:name==='../../../packages/own-storefront/movement-style'?loadPackage('movement-style'):name==='../../../packages/own-storefront/bag'?{}:name==='../../../packages/own-storefront/checkout-contract'?{}:require(name)});
 let image=isolatedControls.exports.AtelierProductImage({src:'https://assets.test/fixture/web/photo.jpg',alt:'Prenda'});
 assert.equal(image.type,'img');image.props.onError();assert.equal(imageFailed,true);
 image=isolatedControls.exports.AtelierProductImage({src:'https://assets.test/fixture/web/photo.jpg',alt:'Prenda'});
@@ -99,3 +112,127 @@ const oldCopy=renderToStaticMarkup(await homeModule.exports.AtelierStore({...pro
 assert.doesNotMatch(oldCopy,/demo del ZIP Atelier|editorial de demostración Atelier/);
 store.slug='fixture';
 console.log('PASS stale demo copy is hidden in the test brand header and footer.');
+
+// A single document and data projection produce the same public structure in either host.
+const duplicate={...appearance,sections:[
+ section('hero',{id:'s-hero-one',title:'Primera portada',image:'fixture/web/a/hero.jpg'}),
+ section('featured',{id:'s-feature-one',title:'Primera selección',entries:[entry({productId:id})]}),
+ section('hero',{id:'s-hero-two',title:'Segunda portada'}),
+ section('featured',{id:'s-feature-two',title:'Segunda selección',entries:[entry({productId:id})]}),
+ section('wholesale',{id:'s-hidden',title:'Mayoreo oculto',enabled:false}),
+ section('newsletter',{id:'s-news',title:'Boletín editorial',text:'Novedades de prueba',enabled:false}),
+]};
+const common={...props,appearance:duplicate,slug:'fixture',brandId:'brand',settings,catalogProducts:catalog,testPreview:true};
+const publicMarkup=renderToStaticMarkup(React.createElement(movementModule.exports.MovementHome,common));
+const previewMarkup=renderToStaticMarkup(React.createElement(movementModule.exports.MovementHome,{...common,preview:true}));
+assert.equal(previewMarkup,publicMarkup,'El mismo documento y datos conservan la misma presentación en ambos entornos');
+for(const marker of ['s-hero-one','s-feature-one','s-hero-two','s-feature-two']){
+ assert.match(publicMarkup,new RegExp(`data-editor-section="${marker}"`));
+ assert.match(previewMarkup,new RegExp(`data-editor-section="${marker}"`));
+}
+const order=['s-hero-one','s-feature-one','s-hero-two','s-feature-two'];
+for(let i=1;i<order.length;i++)for(const view of [publicMarkup,previewMarkup])assert.ok(view.indexOf(`data-editor-section="${order[i]}"`)>view.indexOf(`data-editor-section="${order[i-1]}"`));
+assert.doesNotMatch(publicMarkup,/Mayoreo oculto|Boletín editorial/);
+assert.doesNotMatch(previewMarkup,/Mayoreo oculto|Boletín editorial/);
+const selectedHidden=renderToStaticMarkup(React.createElement(movementModule.exports.MovementHome,{...common,preview:true,selectedSectionId:'s-hidden'}));
+assert.match(selectedHidden,/Mayoreo oculto/);assert.match(selectedHidden,/Sección oculta en la tienda publicada/);
+const selectedNewsletter=renderToStaticMarkup(React.createElement(movementModule.exports.MovementHome,{...common,preview:true,selectedSectionId:'s-news'}));
+assert.match(selectedNewsletter,/movement-newsletter-backdrop/);assert.match(selectedNewsletter,/Boletín editorial/);
+assert.doesNotMatch(publicMarkup,/movement-newsletter-backdrop/);
+assert.match(previewMarkup,/data-editor-part="title"/);assert.match(previewMarkup,/data-editor-entry="0"/);
+
+// Execute preview effects and submit handler with an unavailable fetch and storage;
+// any accidental checkout/newsletter request or storage read fails the test.
+const isolatedNewsletter={exports:{}};
+const ReactPreview={...React,useEffect:effect=>effect(),useRef:()=>({current:null}),useState:value=>[value,()=>{}]};
+vm.runInNewContext(transpile('apps/magenta-storefront/lib/newsletter-popup.tsx'),{module:isolatedNewsletter,exports:isolatedNewsletter.exports,require:name=>name==='react'?ReactPreview:name==='./newsletter-contract'?{newsletterConsentText:'Consentimiento'}:name==='../../../packages/own-storefront/movement-style'?loadPackage('movement-style'):require(name),fetch:()=>{throw Error('preview requested network');},localStorage:{getItem:()=>{throw Error('preview read storage');},setItem:()=>{throw Error('preview wrote storage');}}});
+const popup=isolatedNewsletter.exports.NewsletterPopup({title:'Boletín',text:'Texto',image:'',policy:'Política',policyHash:'',delayMs:0,preview:true});
+assert.equal(popup.props.className,'movement-newsletter-backdrop');
+const descendants=[];function walk(node){if(Array.isArray(node)){node.forEach(walk);return;}if(node&&typeof node==='object'){descendants.push(node);walk(node.props?.children);}}walk(popup);
+const form=descendants.find(node=>node.type==='form'),closeButton=descendants.find(node=>node.props?.['data-newsletter-close']);
+let prevented=false;await form.props.onSubmit({preventDefault(){prevented=true;}});assert.equal(prevented,true);closeButton.props.onClick();
+
+console.log('PASS shared home order, duplicate section IDs, hidden draft selection, safe popup and preview controls.');
+
+// Explicit document design is validated and applied per section, including duplicate kinds.
+const makeDesign=()=>({...loadPackage('design-contract').defaultElementDesign(),background:'#abcdef',color:'#102030',font:'modern',titleSize:71,mobileTitleSize:38,textSize:20,mobileTextSize:17,padding:65,mobilePadding:31,align:'right',columns:5,mobileColumns:1,buttonColor:'#aabbcc',buttonText:'#010203',buttonRadius:22});
+const desktop='fixture/web/a/category.jpg',mobile='fixture/web/a/mobile.jpg',wholesale='fixture/web/a/wholesale.jpg';
+const crop={mobileImage:mobile,x:12,y:34,mobileX:56,mobileY:78};
+const styled={...appearance,design:{categories:makeDesign()},sections:appearance.sections.map(s=>s.kind==='categories'?{...s,id:'s-cat',mediaLayout:{[desktop]:crop}}:s.kind==='wholesale'?{...s,id:'s-wholesale',image:wholesale,design:makeDesign(),mediaLayout:{[wholesale]:crop}}:s.kind==='videos'?{...s,mediaLayout:{[poster]:crop},entries:[entry({title:'Clip',videoPath,image:poster,productId:id})]}:s)};
+const styledMarkup=renderToStaticMarkup(React.createElement(movementModule.exports.MovementHome,{...common,appearance:styled}));
+assert.match(styledMarkup,/data-editor-section="s-cat"[^>]*movement-design/);assert.match(styledMarkup,/--movement-design-bg:#abcdef/);assert.match(styledMarkup,/--movement-design-title:71px/);assert.match(styledMarkup,/--movement-design-title-mobile:38px/);assert.match(styledMarkup,/--movement-design-columns:5/);assert.match(styledMarkup,/--movement-design-columns-mobile:1/);assert.match(styledMarkup,/--movement-design-button-radius:22px/);
+assert.match(styledMarkup,/--movement-image-x:12%/);assert.match(styledMarkup,/--movement-image-mobile-x:56%/);assert.match(styledMarkup,/source media="\(max-width: 650px\)" srcSet="https:\/\/assets\.test\/storage\/v1\/object\/public\/pos-products\/fixture\/web\/a\/mobile\.jpg"/);
+assert.match(styledMarkup,/data-video-x="12"/);assert.match(styledMarkup,/data-video-mobile="https:\/\/assets\.test/);
+const poisoned={...makeDesign(),background:'red;display:none'};
+const poisonedDoc={...appearance,sections:appearance.sections.map(s=>s.kind==='featured'?{...s,design:poisoned}:s)};
+const safeMarkup=renderToStaticMarkup(React.createElement(movementModule.exports.MovementHome,{...common,appearance:poisonedDoc}));
+assert.doesNotMatch(safeMarkup,/red;display:none|movement-featured movement-design/);
+const cssSource=fs.readFileSync('apps/magenta-storefront/app/atelier/movement-home.css','utf8');
+assert.match(cssSource,/var\(--movement-design-title-mobile\)/);assert.match(cssSource,/var\(--movement-design-columns-mobile\)/);assert.match(cssSource,/var\(--movement-image-mobile-x/);
+console.log('PASS validated section design, safe values, unique IDs, desktop and mobile image layouts.');
+
+const newsletterDoc={...appearance,sections:[section('newsletter',{id:'s-newsletter-styled',image:desktop,title:'Boletín',design:makeDesign(),mediaLayout:{[desktop]:crop}})]};
+const newsletterView=renderToStaticMarkup(React.createElement(movementModule.exports.MovementHome,{...common,appearance:newsletterDoc,preview:true,selectedSectionId:'s-newsletter-styled'}));
+assert.match(newsletterView,/movement-newsletter movement-design/);assert.match(newsletterView,/--movement-image-mobile-x:56%/);assert.match(newsletterView,/max-width: 700px/);assert.match(newsletterView,/--movement-design-title:71px/);
+const noColors={...makeDesign(),background:'',color:'',buttonColor:'',buttonText:'',font:'inherit'};
+const noColorsDoc={...appearance,sections:[section('hero',{title:'Portada sin colores',design:noColors})]};
+const noColorsView=renderToStaticMarkup(React.createElement(movementModule.exports.MovementHome,{...common,appearance:noColorsDoc}));
+const heroTag=noColorsView.match(/<section[^>]*data-editor-section="hero"[^>]*>/)?.[0]??'';
+assert.match(heroTag,/movement-design/);assert.doesNotMatch(heroTag,/data-design-(bg|color|font|button-bg|button-color)=/);
+assert.match(cssSource,/movement-design\[data-design-button-bg\]/);assert.match(cssSource,/movement-design\[data-design-font\]/);
+console.log('PASS newsletter image layout and optional style overrides preserve default colors.');
+
+const dupCategory=entry({title:'Colección repetida',image:desktop,url:'/catalogo'}),dupVideo=entry({title:'Clip repetido',videoPath,image:poster,productId:id});
+const duplicates={...appearance,sections:[section('categories',{entries:[entry(),dupCategory,{...dupCategory}]}),section('videos',{entries:[entry({title:'Ajeno',videoPath:videoPath.replace('fixture/','other/'),image:poster,productId:id}),dupVideo,{...dupVideo}]})]};
+const duplicateMarkup=renderToStaticMarkup(React.createElement(movementModule.exports.MovementHome,{...common,appearance:duplicates}));
+assert.equal((duplicateMarkup.match(/data-editor-entry="1"/g)||[]).length,2);
+assert.equal((duplicateMarkup.match(/data-editor-entry="2"/g)||[]).length,2);
+assert.doesNotMatch(duplicateMarkup,/data-editor-entry="0"/);
+console.log('PASS duplicate category and video entries retain original indices through filtering.');
+
+// Global Atelier-only controls and non-rendered page designs must not promise edits in Movimiento.
+const surfaceMocks={
+ 'react/jsx-runtime':require('react/jsx-runtime'),
+ 'react':React,
+ '../../../../../../../packages/own-storefront/section-registry':loadPackage('section-registry'),
+ '../../../../../../../packages/own-storefront/templates':{resetTemplateDesign:a=>a},
+ '../../../../../../../packages/own-storefront/contract':contract,
+ './design-controls':{DesignControls:()=>elem('span',{'data-design-control':true},'Diseño específico'),FooterControls:()=>null,HeaderControls:()=>null,PageLayoutControls:()=>elem('span',{'data-page-layout':true},'Orden de bloques')},
+ './media-control':{MediaControl:()=>elem('span',{'data-media-control':true},'Logotipo'),VideoControl:()=>null},
+ './product-settings':{ProductSettings:()=>null},'./catalog-settings':{CatalogSettings:()=>elem('span',{'data-catalog-settings':true},'Configuración específica')},
+ './visual-editor':{AppearanceEditor:()=>null},
+};
+const surfaceModule={exports:{}};vm.runInNewContext(transpile('src/app/brand/[brandSlug]/pos/online-store/appearance/appearance-editor.tsx'),{module:surfaceModule,exports:surfaceModule.exports,URL,require:name=>{if(!(name in surfaceMocks))throw Error(name);return surfaceMocks[name];}});
+let changes=0;const surfaceProps={document:appearance,products:[],mediaBase:'/',selected:'style',onChange:()=>changes++,upload:async()=>'',uploadVideo:async()=>''};
+const originalDocument=JSON.stringify(appearance);
+const movementSurface=renderToStaticMarkup(React.createElement(surfaceModule.exports.AppearanceSurface,{...surfaceProps,movement:true}));
+for(const value of ['Nombre público','Logotipo','Movimiento suave','ajustes globales heredados de Atelier'])assert.match(movementSurface,new RegExp(value));
+for(const value of ['appearance-colors','Tipografía','Espaciado:','Entrada breve de la marca','Texto de entrada','Restaurar diseño inicial'])assert.doesNotMatch(movementSurface,new RegExp(value));
+const otherSurface=renderToStaticMarkup(React.createElement(surfaceModule.exports.AppearanceSurface,{...surfaceProps,movement:false}));
+for(const value of ['appearance-colors','Tipografía','Espaciado:','Entrada breve de la marca','Texto de entrada','Restaurar diseño inicial'])assert.match(otherSurface,new RegExp(value));
+const movementCatalog=renderToStaticMarkup(React.createElement(surfaceModule.exports.AppearanceSurface,{...surfaceProps,selected:'catalog',movement:true}));
+assert.match(movementCatalog,/data-catalog-settings/);assert.doesNotMatch(movementCatalog,/data-page-layout/);
+const otherCatalog=renderToStaticMarkup(React.createElement(surfaceModule.exports.AppearanceSurface,{...surfaceProps,selected:'catalog'}));assert.match(otherCatalog,/data-page-layout/);
+assert.equal(changes,0);assert.equal(JSON.stringify(appearance),originalDocument);
+console.log('PASS Movimiento hides unapplied global and layout controls without mutating documents or affecting other tenants.');
+
+const designTabModule={exports:{}};const designTabMocks={...surfaceMocks,react:{...React,useState:initial=>React.useState(initial==='content'?'design':initial)}};
+vm.runInNewContext(transpile('src/app/brand/[brandSlug]/pos/online-store/appearance/appearance-editor.tsx'),{module:designTabModule,exports:designTabModule.exports,URL,require:name=>{if(!(name in designTabMocks))throw Error(name);return designTabMocks[name];}});
+for(const target of ['header','footer','catalog','product','bag']){
+ const html=renderToStaticMarkup(React.createElement(designTabModule.exports.AppearanceSurface,{...surfaceProps,selected:target,movement:true}));
+ assert.match(html,/diseño de este bloque todavía no se aplica/);assert.doesNotMatch(html,/data-design-control/);
+}
+const supported=renderToStaticMarkup(React.createElement(designTabModule.exports.AppearanceSurface,{...surfaceProps,selected:'hero',movement:true}));assert.match(supported,/data-design-control/);
+const otherHeader=renderToStaticMarkup(React.createElement(designTabModule.exports.AppearanceSurface,{...surfaceProps,selected:'header'}));assert.match(otherHeader,/data-design-control/);
+console.log('PASS generic design controls are hidden only for unsupported Movimiento targets.');
+// Swatches are illustrative until changed, with tenant-specific defaults.
+const controlModule={exports:{}};
+const controlMocks={'react/jsx-runtime':require('react/jsx-runtime'),'../../../../../../../packages/own-storefront/design-contract':loadPackage('design-contract'),'../../../../../../../packages/own-storefront/section-registry':loadPackage('section-registry')};
+vm.runInNewContext(transpile('src/app/brand/[brandSlug]/pos/online-store/appearance/design-controls.tsx'),{module:controlModule,exports:controlModule.exports,require:name=>{if(!(name in controlMocks))throw Error(name);return controlMocks[name];}});
+let swatchChanges=0;const colorProps={value:appearance,target:'hero',onChange:()=>swatchChanges++};
+const magentaColors=renderToStaticMarkup(React.createElement(controlModule.exports.DesignControls,{...colorProps,movement:true}));
+for(const color of ['#f7f3ef','#161616','#d00056','#ffffff'])assert.match(magentaColors,new RegExp(color));
+assert.match(magentaColors,/predeterminado puede variar según el bloque/);
+const otherColors=renderToStaticMarkup(React.createElement(controlModule.exports.DesignControls,colorProps));
+assert.match(otherColors,new RegExp(appearance.accent));assert.doesNotMatch(otherColors,/#d00056/);assert.equal(swatchChanges,0);
+console.log('PASS Movimiento swatches show approved illustrative defaults without writing or affecting other tenants.');
