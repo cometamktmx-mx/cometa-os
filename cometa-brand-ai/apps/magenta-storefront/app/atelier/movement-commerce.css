@@ -42,6 +42,9 @@
 .atelier-store .mc-catalog .mc-eyebrow { color: var(--movement-ink); font-size: 10px; font-weight: 700; letter-spacing: .19em; }
 .atelier-store .mc-catalog .mc-banner > p:not(.mc-eyebrow) { margin: 12px 0 0; color: var(--movement-muted); }
 .atelier-store .mc-catalog .mc-banner > img { max-height: 240px; object-fit: cover; margin-top: 18px; }
+/* Movement does not use the legacy .mag-home container. Keep the catalog's
+   responsive source pair exclusive in both the store and editor iframe. */
+.atelier-store .mc-catalog .mc-banner > img.mag-photo-mobile { display: none; }
 .atelier-store .mc-catalog .mc-categories { gap: 8px; margin: 0 0 22px; }
 .atelier-store .mc-catalog .mc-categories a,
 .atelier-store .mc-catalog .mc-active a {
@@ -96,7 +99,7 @@
 .atelier-store .mp-product .mp-no-photo { background: var(--movement-surface); border-radius: 0; }
 .atelier-store .mp-product .mp-stage > img { object-fit: var(--mp-fit, cover); }
 .atelier-store .mp-product .mp-stage > .mp-no-photo { color: var(--movement-muted); }
-.atelier-store .mp-product .mp-info { gap: clamp(13px, 1.4vw, 22px); }
+.atelier-store .mp-product .mp-info { gap: var(--mp-gap, 20px); }
 .atelier-store .mp-product .mp-block-heading { border-left: 4px solid var(--movement-accent); padding-left: 18px; }
 .atelier-store .mp-product .mp-eyebrow { color: var(--movement-ink); font-size: 10px; font-weight: 700; letter-spacing: .19em; }
 .atelier-store .mp-product .mp-info h1 {
@@ -201,6 +204,8 @@
   .atelier-store .mc-catalog .mc-banner { margin-bottom: 18px; padding: 16px 0 16px 14px; }
   .atelier-store .mc-catalog .mc-banner h1 { font-size: 42px; }
   .atelier-store .mc-catalog .mc-banner > img { max-height: 150px; }
+  .atelier-store .mc-catalog .mc-banner > img.mag-photo-desktop { display: none; }
+  .atelier-store .mc-catalog .mc-banner > img.mag-photo-mobile { display: block; }
   .atelier-store .mc-catalog .mc-categories { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
   .atelier-store .mc-catalog .mc-categories a { white-space: nowrap; }
   .atelier-store .mc-catalog .mc-layout { display: block; }

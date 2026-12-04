@@ -72,6 +72,7 @@ const publishStubs={
   '@/lib/pos/staff-server':{getPosMode:async()=> 'RETAIL'},
   '@/lib/pos/server':stubs['@/lib/pos/server'],
   '@/lib/workspace/online-store-access':{readOnlineStoreService:async()=>({status:'enabled'})},
+  '@/lib/pos/appearance-catalog-preview':{}, // GET-only dependency; this harness exercises PATCH.
   '../../../../../../packages/own-storefront/video-contract':videos,
   '../../../../../../packages/own-storefront/contract':loadPackage('contract'),
 };

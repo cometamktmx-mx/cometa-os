@@ -4,17 +4,24 @@ import { newsletterConsentText } from './newsletter-contract';
 import {movementDesignStyle,movementImageStyle,type MovementImageLayout} from '../../../packages/own-storefront/movement-style';
 import type {ElementDesign} from '../../../packages/own-storefront/design-contract';
 
-type Props = { title: string; text: string; image: string; policy: string; policyHash: string; delayMs: number; preview?: boolean; imageLayout?:MovementImageLayout; design?:ElementDesign };
+type Props = { title: string; text: string; buttonLabel?: string; image: string; policy: string; policyHash: string; delayMs: number; preview?: boolean; previewHidden?: boolean; imageLayout?:MovementImageLayout; design?:ElementDesign };
 const storageKey = 'magenta-preview.newsletter.dismissed.v1';
 const focusable = 'button:not([disabled]),input:not([disabled]),summary,a[href]';
 
-export function NewsletterPopup({ title, text, image, policy, policyHash, delayMs, preview = false, imageLayout, design }: Props) {
-  const [open, setOpen] = useState(preview), [email, setEmail] = useState(''), [consent, setConsent] = useState(false);
+export function NewsletterPopup({ title, text, buttonLabel, image, policy, policyHash, delayMs, preview = false, previewHidden = false, imageLayout, design }: Props) {
+  const [open, setOpen] = useState(false), [email, setEmail] = useState(''), [consent, setConsent] = useState(false);
   const [status, setStatus] = useState<'idle'|'sending'|'saved'|'error'>('idle'), [message, setMessage] = useState('');
+  const [previewClosed, setPreviewClosed] = useState(false);
   const dialog = useRef<HTMLDivElement>(null), previousFocus = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
-    if (preview) return;
+    if (preview) {
+      // The editor shows the configured delay without touching checkout,
+      // subscription endpoints or browser storage. Unmounting cancels it.
+      if (previewClosed) return;
+      const timer = setTimeout(() => setOpen(true), delayMs);
+      return () => clearTimeout(timer);
+    }
     let active = true, interacted = false, timer: ReturnType<typeof setTimeout> | undefined;
     const abort = new AbortController();
     try { if (localStorage.getItem(storageKey)) return; } catch { return; }
@@ -40,7 +47,7 @@ export function NewsletterPopup({ title, text, image, policy, policyHash, delayM
       }, delayMs);
     }).catch(() => {});
     return () => { active = false; abort.abort(); if (timer) clearTimeout(timer); document.removeEventListener('pointerdown', interact, true); document.removeEventListener('keydown', interact, true); };
-  }, [delayMs, preview]);
+  }, [delayMs, preview, previewClosed]);
 
   useEffect(() => {
     if (!open || preview) return;
@@ -61,7 +68,7 @@ export function NewsletterPopup({ title, text, image, policy, policyHash, delayM
     return () => { document.removeEventListener('keydown', keydown); previousFocus.current?.focus(); };
   }, [open, preview]);
 
-  function close() { if (preview) return; try { localStorage.setItem(storageKey, '1'); } catch { /* the current dialog still closes */ } setOpen(false); }
+  function close() { if (preview) { setOpen(false); setPreviewClosed(true); return; } try { localStorage.setItem(storageKey, '1'); } catch { /* the current dialog still closes */ } setOpen(false); }
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (preview || status === 'sending' || !consent) return;
     setStatus('sending'); setMessage('');
@@ -73,14 +80,16 @@ export function NewsletterPopup({ title, text, image, policy, policyHash, delayM
       setEmail(''); setStatus('saved');
     } catch (error) { setStatus('error'); setMessage(error instanceof Error ? error.message : 'No se pudo guardar tu solicitud.'); }
   }
-  if (!open) return null;
+  const hiddenNotice = preview && previewHidden ? 'Sección desactivada en este borrador; al publicarlo no aparecerá.' : '';
+  if (!open) return preview ? <div className="movement-empty" role="status">{hiddenNotice && <p>{hiddenNotice}</p>}{previewClosed ? <>Vista previa cerrada. <button type="button" data-editor-preview-action="newsletter-reopen" onClick={() => setPreviewClosed(false)}>Volver a mostrar</button></> : <>El newsletter aparecerá en {delayMs / 1000} segundos.</>}</div> : null;
   const designStyle=movementDesignStyle(design);
   return <div className="movement-newsletter-backdrop">
     <div className={"movement-newsletter"+(designStyle?" movement-design":"")} style={designStyle} data-design-bg={!!designStyle&&!!design?.background||undefined} data-design-color={!!designStyle&&!!design?.color||undefined} data-design-font={!!designStyle&&design?.font!=='inherit'||undefined} data-design-button-bg={!!designStyle&&!!design?.buttonColor||undefined} data-design-button-color={!!designStyle&&!!design?.buttonText||undefined} role="dialog" aria-modal="true" aria-labelledby="movement-newsletter-title" ref={dialog}>
-      <button className="movement-newsletter-close" type="button" data-newsletter-close aria-label="Cerrar" onClick={close}>×</button>
+      <button className="movement-newsletter-close" type="button" data-newsletter-close data-editor-preview-action={preview?'newsletter-close':undefined} aria-label="Cerrar" onClick={close}>×</button>
       {image ? <picture data-editor-part="image" className="movement-newsletter-media" style={movementImageStyle(imageLayout)}>{imageLayout?.mobileImage&&<source media="(max-width: 700px)" srcSet={imageLayout.mobileImage}/>}<img className="movement-newsletter-image" src={image} alt="" /></picture> : <div data-editor-part="image" className="movement-newsletter-empty" aria-hidden="true" />}
       <div className="movement-newsletter-copy">
         <p className="movement-newsletter-kicker">MAGENTA FITWEAR · PRUEBAS</p>
+        {hiddenNotice && <p role="status">{hiddenNotice}</p>}
         <h2 data-editor-part="title" id="movement-newsletter-title">{title || 'Entra en el movimiento.'}</h2>
         <p data-editor-part="description">{text || 'Conoce las novedades de Magenta.'}</p>
         {status === 'saved' ? <p role="status">Tu registro de prueba quedó guardado.</p> : <form onSubmit={submit}>
@@ -89,10 +98,10 @@ export function NewsletterPopup({ title, text, image, policy, policyHash, delayM
           <p className="movement-newsletter-hint">Solo correos terminados en .test; no se envían campañas.</p>
           <details><summary>Leer aviso de privacidad</summary><p className="movement-newsletter-policy">{policy}</p></details>
           <label className="movement-newsletter-consent"><input type="checkbox" required checked={consent} onChange={event => setConsent(event.target.checked)} /> {newsletterConsentText}</label>
-          <button type="submit" disabled={status === 'sending'}>{status === 'sending' ? 'Guardando…' : 'Quiero enterarme'} <span aria-hidden="true">→</span></button>
+          <button data-editor-part="button" type="submit" disabled={status === 'sending'}>{status === 'sending' ? 'Guardando…' : buttonLabel || 'Quiero enterarme'} <span aria-hidden="true">→</span></button>
           {status === 'error' && <p role="alert">{message}</p>}
         </form>}
-        <button type="button" className="movement-newsletter-later" onClick={close}>{status === 'saved' ? 'Cerrar' : 'Ahora no'}</button>
+        <button type="button" className="movement-newsletter-later" data-editor-preview-action={preview?'newsletter-close':undefined} onClick={close}>{status === 'saved' ? 'Cerrar' : 'Ahora no'}</button>
       </div>
     </div>
   </div>;

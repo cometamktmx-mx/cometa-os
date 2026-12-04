@@ -31,6 +31,6 @@ export default async function Page() {
   const showNewsletter = newsletterTestPreview(process.env) && newsletter && !settings.error &&
     typeof policy === 'string' && policy.trim().length > 0 && policy.length <= 5000;
   return <><StoreHome footerContent={<StoreInformation/>} appearance={appearance} products={products} mediaBase={mediaBase} />
-    {showNewsletter && <NewsletterPopup title={newsletter.title} text={newsletter.text} image={content.image(newsletter.image) ?? ''} imageLayout={movementImageLayout(newsletter.image,newsletter.mediaLayout??appearance.mediaLayout,content.image)} design={newsletter.design??appearance.design?.newsletter} policy={policy} policyHash={createHash('sha256').update(policy).update('\0').update(newsletterConsentText).digest('hex')} delayMs={appearance.newsletterDelayMs ?? 1800} />}
+    {showNewsletter && <NewsletterPopup title={newsletter.title} text={newsletter.text} buttonLabel={newsletter.buttonLabel??appearance.buttonLabels?.newsletter} image={content.image(newsletter.image) ?? ''} imageLayout={movementImageLayout(newsletter.image,newsletter.mediaLayout??appearance.mediaLayout,content.image)} design={newsletter.design??appearance.design?.newsletter} policy={policy} policyHash={createHash('sha256').update(policy).update('\0').update(newsletterConsentText).digest('hex')} delayMs={appearance.newsletterDelayMs ?? 1800} />}
   </>;
 }

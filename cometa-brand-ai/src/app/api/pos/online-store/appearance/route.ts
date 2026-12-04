@@ -4,6 +4,7 @@ import { getBrandSlugFromUrl, handlePosError, ok as baseOk, PosApiError } from "
 import { assertWebAdministrator } from "@/lib/pos/product-web";
 import { getPosMode } from "@/lib/pos/staff-server";
 import { readOnlineStoreService } from "@/lib/workspace/online-store-access";
+import { appearanceCatalogPreview, catalogPreviewOptions } from "@/lib/pos/appearance-catalog-preview";
 import { detectStorefrontVideo, isOwnedStorefrontVideo, MAX_STOREFRONT_VIDEO_BYTES } from "../../../../../../packages/own-storefront/video-contract";
 import { catalogDestination, emptyAppearance, parseAppearance } from "../../../../../../packages/own-storefront/contract";
 export const dynamic = "force-dynamic";
@@ -36,6 +37,21 @@ export async function GET(request: Request) {
       return ok({ media: paths });
     }
     if (query.get("preview") === "catalog" || query.get("preview") === "home") {
+      if (query.get("preview") === "catalog" && (query.has("sort") || query.has("perPage"))) {
+        let options: ReturnType<typeof catalogPreviewOptions>;
+        try {
+          if (query.getAll("sort").length !== 1 || query.getAll("perPage").length !== 1) throw Error();
+          options = catalogPreviewOptions(query.get("sort"), query.get("perPage"));
+        } catch { throw new PosApiError(400, "POS_VALIDATION_ERROR", "Selecciona un orden y tamaño de página válidos."); }
+        try {
+          const preview = await appearanceCatalogPreview(async (page, sort) => {
+            const result = await c.admin.rpc("brand_storefront_catalog_m4", { p_brand_slug: c.brand.slug, p_query: { page, sort } });
+            if (result.error || !result.data) throw Error("CATALOG_PREVIEW_UNAVAILABLE");
+            return result.data;
+          }, options.sort, options.perPage);
+          return ok({ preview });
+        } catch { throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar una vista consistente del catálogo. Intenta de nuevo."); }
+      }
       const result = await c.admin.rpc("brand_storefront_catalog_m4", { p_brand_slug: c.brand.slug, p_query: query.get("preview") === "home" ? { page: 1, perPage: 48, sort: "newest" } : {} });
       if (result.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar el catálogo.");
       return ok({ preview: result.data });
