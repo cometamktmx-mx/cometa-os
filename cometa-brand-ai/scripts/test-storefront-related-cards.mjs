@@ -17,6 +17,20 @@ assert.doesNotMatch(emptyColor,/Selecciona una talla o variante para continuar\.
 const begin=html.indexOf('<section class="mp-related"');
 const related=html.slice(begin,html.indexOf('</section>',begin));
 assert.ok(related.indexOf('Dos')<related.indexOf('Uno'));assert.ok(related.includes('/storage/brand/related.jpg'));assert.ok(related.includes('Fotografía no disponible'));assert.ok(!related.includes('/storage/brand/main.jpg'));assert.ok(!related.includes('No duplicar'));assert.ok(related.includes('Ver producto'));assert.ok(related.includes('/productos/two'));assert.ok(related.includes('125'));
+assert.match(html, /<p class="mp-status"[^>]*><\/p><\/div><\/div><section class="mp-related">/);
+assert.match(related, /class="mp-related-list" role="region" aria-label="Completa tu look" tabindex="0"/);
+assert.match(related, /Desliza para ver más/);
+const {defaultProduct}=load('packages/own-storefront/product-contract.ts');
+const config=defaultProduct();config.relatedText='Más para ti';
+const withBenefit={...product,content:{...product.content,benefits:[{id:'benefit',enabled:true,title:'Beneficio',description:'Texto',icon:'heart'}]}};
+const configured=renderToStaticMarkup(React.createElement(ProductDetail,{product:withBenefit,config,mediaBase:'https://test.invalid/',preview:true}));
+assert.match(configured, /<section class="mp-related"><h2>Más para ti<\/h2>/);
+assert.ok(configured.indexOf('mp-purchase-group') < configured.indexOf('mp-block-selection'));
+assert.ok(configured.indexOf('mp-block-selection') < configured.indexOf('mp-block-buy'));
+assert.ok(configured.indexOf('mp-block-buy') < configured.indexOf('mp-block-benefits'));
+config.blocks=config.blocks.map(block=>block.kind==='related'?{...block,enabled:false}:block);
+const disabled=renderToStaticMarkup(React.createElement(ProductDetail,{product,config,mediaBase:'https://test.invalid/',preview:true}));
+assert.doesNotMatch(disabled, /<section class="mp-related">/);
 // Exercise the same public projection the page passes to ProductDetail. M5's
 // card and content ordering differs from the separately projected order.
 const {addProductGeneralImages}=load('src/lib/pos/storefront-general-images.ts');

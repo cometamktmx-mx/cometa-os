@@ -14,10 +14,12 @@ function RelatedProductCard({ product, source, excluded }: { product: ProductCar
   const available = (path: string | null | undefined) => Boolean(path && !failed.includes(path) && canonical(path) && !excluded.has(canonical(path)));
   const chosen = available(product.image) ? product.image : available(product.generalImage) ? product.generalImage : null;
   return <a href={productHref(product.id)} className="mp-related-card">
-    {chosen ? <img src={source(chosen)} alt={product.name} onError={() => setFailed(previous => [...previous, chosen])}/> : <span className="mp-no-photo">Fotografía no disponible</span>}
-    {chosen && chosen === product.generalImage && <small>Imagen general</small>}
-    <h3>{product.name}</h3>{product.price !== null && Number.isFinite(product.price) && product.currency && /^[A-Z]{3}$/.test(product.currency) && <p>{new Intl.NumberFormat("es-MX", { style: "currency", currency: product.currency }).format(product.price)}</p>}
-    <span className="mp-related-action">Ver producto →</span>
+    <span className="mp-related-media">{chosen ? <img src={source(chosen)} alt={product.name} onError={() => setFailed(previous => [...previous, chosen])}/> : <span className="mp-no-photo">Fotografía no disponible</span>}
+      {chosen && chosen === product.generalImage && <small>Imagen general</small>}
+    </span>
+    <span className="mp-related-body"><strong className="mp-related-name">{product.name}</strong><span className="mp-related-price">{product.price !== null && Number.isFinite(product.price) && product.currency && /^[A-Z]{3}$/.test(product.currency) ? new Intl.NumberFormat("es-MX", { style: "currency", currency: product.currency }).format(product.price) : ""}</span>
+      <span className="mp-related-action">Ver producto →</span>
+    </span>
   </a>;
 }
 
@@ -91,16 +93,21 @@ export function ProductDetail({ product: p, config = defaultProduct(), mediaBase
     buy: <><div className="mp-quantity"><label htmlFor={quantityId}>Cantidad</label><div className="mp-quantity-control"><button type="button" className="mp-quantity-adjust" aria-label="Disminuir cantidad" disabled={busy || quantity <= 1} onClick={() => changeQuantity(-1)}>−</button><input id={quantityId} aria-label="Cantidad" type="number" min="1" max="99" step="1" value={quantity} disabled={busy} onChange={e => setQuantity(Number(e.target.value))} /><button type="button" className="mp-quantity-adjust" aria-label="Aumentar cantidad" disabled={busy || quantity >= 99} onClick={() => changeQuantity(1)}>+</button></div></div>{buy}<small className="mp-muted">Tu bolsa no reserva existencias. Se volverán a comprobar antes de una compra.</small></>,
     details: <>{p.content.details.filter(d => d.enabled && d.title && d.content).map(d => <details key={d.id} open={d.open || undefined}><summary>{d.title}</summary><p className="mp-prose">{d.content}</p></details>)}</>,
     wholesale: p.content.wholesale.enabled && p.content.wholesale.content ? <aside className="mp-wholesale"><h2>{p.content.wholesale.title}</h2><p className="mp-prose">{p.content.wholesale.content}</p></aside> : null,
-    related: related.length ? <section className="mp-related"><h2>{config.relatedText}</h2><div>{related.map(r => <RelatedProductCard key={r.id} product={r} source={source} excluded={ownImages} />)}</div></section> : null,
+    related: null,
   };
+  const enabledBlocks = config.blocks.filter(b => b.enabled && b.kind !== "related");
+  const isPurchaseBlock = (kind: ProductConfig["blocks"][number]["kind"]) => kind === "selection" || kind === "guide" || kind === "buy";
+  const firstPurchase = enabledBlocks.findIndex(b => isPurchaseBlock(b.kind));
+  const renderBlock = (b: ProductConfig["blocks"][number]) => blocks[b.kind] ? <section className={"mp-block mp-block-" + b.kind} key={b.kind}>{blocks[b.kind]}</section> : null;
   return <article className="mp-product" style={{ "--mp-gap": config.gap + "px", "--mp-fit": config.fit } as CSSProperties}>
     <div className="mp-top"><nav aria-label="Ruta del producto"><Link href="/">Inicio</Link> / <a href="/catalogo">Catálogo</a></nav><a href="/bolsa" aria-label={`Bolsa: ${count} unidades`}>Mi bolsa · {count}</a></div>
     <div className="mp-layout"><section className="mp-gallery" aria-label="Fotografías del producto">
-      <div className={"mp-stage" + (photo ? " mp-stage-has-photo" : "") + (photo && config.fit === "contain" ? " mp-stage-contained" : "")} key={color?.id ?? "none"}>{photo ? <><img src={source(photo.path)} alt={photo.alt || p.name} onError={() => { setFailedPhotos(previous => [...previous, photo.path]); setPhoto(0); }} /><button className="mp-zoom" aria-label="Ampliar fotografía" onClick={() => zoom.current?.showModal()}>＋</button></> : <div className="mp-no-photo">Fotografía no disponible para este color</div>}</div>
+      <div className={"mp-stage" + (photo ? " mp-stage-has-photo" : "") + (generalImage ? " mp-stage-general" : "") + (photo && config.fit === "contain" ? " mp-stage-contained" : "")} key={color?.id ?? "none"}>{photo ? <><img src={source(photo.path)} alt={photo.alt || p.name} onError={() => { setFailedPhotos(previous => [...previous, photo.path]); setPhoto(0); }} /><button className="mp-zoom" aria-label="Ampliar fotografía" onClick={() => zoom.current?.showModal()}>＋</button></> : <div className="mp-no-photo">Fotografía no disponible para este color</div>}</div>
       {generalImage && <p className="mp-general-image-notice">{generalImageNotice}</p>}
       {photos.length > 1 && <><div className="mp-gallery-nav"><button aria-label="Foto anterior" onClick={() => setPhoto((photoIndex + photos.length - 1) % photos.length)}>←</button><span>{photoIndex + 1} / {photos.length}</span><button aria-label="Foto siguiente" onClick={() => setPhoto((photoIndex + 1) % photos.length)}>→</button></div><div className={"mp-thumbs " + (config.gallery === "grid" ? "mp-grid" : "")}>{photos.map((f, i) => <button key={f.path} aria-label={`Ver foto ${i + 1}`} aria-pressed={i === photoIndex} onClick={() => setPhoto(i)}>{image(f.path, f.alt)}</button>)}</div></>}
-    </section><div className="mp-info">{config.blocks.filter(b => b.enabled).map(b => blocks[b.kind] ? <section className={"mp-block mp-block-" + b.kind} key={b.kind}>{blocks[b.kind]}</section> : null)}
+    </section><div className="mp-info">{enabledBlocks.map((b, index) => index === firstPurchase ? <div className="mp-purchase-group" key="purchase-group">{enabledBlocks.filter(block => isPurchaseBlock(block.kind)).map(renderBlock)}</div> : isPurchaseBlock(b.kind) ? null : renderBlock(b))}
     <p className="mp-status" role="status" aria-live="polite">{message}</p></div></div>
+    {config.blocks.some(b => b.kind === "related" && b.enabled) && related.length > 0 && <section className="mp-related"><h2>{config.relatedText}</h2>{related.length > 1 && <p className="mp-related-hint">Desliza para ver más <span aria-hidden="true">→</span></p>}<div className="mp-related-list" role="region" aria-label={config.relatedText} tabIndex={0}>{related.map(r => <RelatedProductCard key={r.id} product={r} source={source} excluded={ownImages} />)}</div></section>}
     {config.sticky && config.blocks.some(b => b.kind === "buy" && b.enabled) && <div className="mp-sticky"><div><strong className="mp-sticky-name">{p.name}</strong><strong className="mp-sticky-price">{price || p.name}</strong><small>{variant?.name ?? "Selecciona una variante"}<span className="mp-sticky-inline-price"> · {price}</span></small></div>{buy}</div>}
     <dialog onKeyDown={modalKeyboard} ref={guide} className="mp-modal" aria-labelledby="mp-guide-title"><button autoFocus onClick={() => guide.current?.close()}>Cerrar ×</button><h2 id="mp-guide-title">{config.guideText}</h2><p className="mp-prose">{g.content}</p>{g.imagePath && image(g.imagePath, config.guideText)}{g.rows.length > 0 && <div className="mp-table"><table><thead><tr>{g.columns.map((c, i) => <th key={i} scope="col">{c}</th>)}</tr></thead><tbody>{g.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table></div>}</dialog>
     <dialog onKeyDown={modalKeyboard} ref={zoom} className="mp-modal mp-lightbox" aria-label="Fotografía ampliada"><button autoFocus onClick={() => zoom.current?.close()}>Cerrar ×</button>{photo && image(photo.path, photo.alt || p.name)}</dialog>

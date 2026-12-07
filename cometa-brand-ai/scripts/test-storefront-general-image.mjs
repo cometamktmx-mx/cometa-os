@@ -60,4 +60,7 @@ const rosaDetail=renderProduct('rose'), azulDetail=renderProduct('blue'), emptyD
 assert.match(rosaDetail,/brand\/web\/rose.jpg/); assert.ok(!rosaDetail.includes(generalImageNotice));
 assert.ok(azulDetail.includes(general)); assert.ok(azulDetail.includes(generalImageNotice)); assert.match(azulDetail,/aria-label="Color Azul" aria-pressed="true"/);
 assert.ok(emptyDetail.includes('Fotografía no disponible para este color')); assert.ok(!emptyDetail.includes(generalImageNotice));
+assert.match(azulDetail, /class="mp-stage mp-stage-has-photo mp-stage-general/);
+assert.doesNotMatch(rosaDetail, /mp-stage-general/);
+assert.doesNotMatch(emptyDetail, /mp-stage-general/);
 console.log('PASS: catálogo y ficha renderizan fotos del color, imagen general con aviso y ausencia; selección preservada.');
