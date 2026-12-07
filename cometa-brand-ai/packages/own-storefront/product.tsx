@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type KeyboardEvent } from "react";
 import { webPhotos } from "../../src/lib/pos/product-web-contract";
 import { mediaUrl } from "./contract";
 import { defaultProduct, initialProductSelection, productHref, type ProductConfig, type PublicProduct } from "./product-contract";
@@ -18,6 +18,7 @@ function modalKeyboard(event: KeyboardEvent<HTMLDialogElement>) {
 export function ProductDetail({ product: p, config = defaultProduct(), mediaBase, initialVariant = "", initialColor = "", preview = false }: { product: PublicProduct; config?: ProductConfig; mediaBase: string; initialVariant?: string; initialColor?: string; preview?: boolean }) {
   const [selection, setSelection] = useState(() => initialProductSelection(p, initialVariant, initialColor));
   const [photoIndex, setPhoto] = useState(0), [quantity, setQuantity] = useState(1), [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [count, setCount] = useState(0);
+  const quantityId = useId();
   const guide = useRef<HTMLDialogElement>(null), zoom = useRef<HTMLDialogElement>(null), pending = useRef(false);
   const color = p.content.colors.find(c => c.id === selection.colorId);
   const variants = p.variants.filter(v => !color || color.variantIds.includes(v.id));
@@ -31,6 +32,7 @@ export function ProductDetail({ product: p, config = defaultProduct(), mediaBase
   const price = variant ? money(variant.price) : variants.length ? `${new Set(variants.map(v => v.price)).size > 1 ? "Desde " : ""}${money(Math.min(...variants.map(v => v.price)))}` : "";
   const canBuy = variant?.available === true && !!p.currency && !busy && Number.isInteger(quantity) && quantity > 0 && quantity <= 99;
   const select = (next: typeof selection) => { setSelection(next); setPhoto(0); setMessage(""); if (!preview) history.replaceState(history.state, "", productHref(p.id, next.colorId, next.variantId)); };
+  const changeQuantity = (delta: number) => setQuantity(value => Math.max(1, Math.min(99, (Number.isFinite(value) ? Math.floor(value) : 0) + delta)));
   useEffect(() => {
     if (preview) return;
     const sync = () => setCount(readBag(p.brandId).reduce((n, l) => n + l.quantity, 0)); sync();
@@ -62,7 +64,7 @@ export function ProductDetail({ product: p, config = defaultProduct(), mediaBase
     </>,
     guide: hasGuide ? <button className="mp-link" onClick={() => guide.current?.showModal()}>{config.guideText} ↗</button> : null,
     benefits: p.content.benefits.some(b => b.enabled && b.title) ? <div className="mp-benefits">{p.content.benefits.filter(b => b.enabled && b.title).map(b => <div key={b.id}><span aria-hidden="true">{({ spark: "✧", layers: "▱", heart: "♡", feather: "❧", shield: "◇", ruler: "↔" })[b.icon]}</span><strong>{b.title}</strong><small>{b.description}</small></div>)}</div> : null,
-    buy: <><label className="mp-quantity">Cantidad <input aria-label="Cantidad" type="number" min="1" max="99" step="1" value={quantity} onChange={e => setQuantity(Number(e.target.value))} /></label>{buy}<small className="mp-muted">Tu bolsa no reserva existencias. Se volverán a comprobar antes de una compra.</small></>,
+    buy: <><div className="mp-quantity"><label htmlFor={quantityId}>Cantidad</label><div className="mp-quantity-control"><button type="button" className="mp-quantity-adjust" aria-label="Disminuir cantidad" disabled={busy || quantity <= 1} onClick={() => changeQuantity(-1)}>−</button><input id={quantityId} aria-label="Cantidad" type="number" min="1" max="99" step="1" value={quantity} disabled={busy} onChange={e => setQuantity(Number(e.target.value))} /><button type="button" className="mp-quantity-adjust" aria-label="Aumentar cantidad" disabled={busy || quantity >= 99} onClick={() => changeQuantity(1)}>+</button></div></div>{buy}<small className="mp-muted">Tu bolsa no reserva existencias. Se volverán a comprobar antes de una compra.</small></>,
     details: <>{p.content.details.filter(d => d.enabled && d.title && d.content).map(d => <details key={d.id} open={d.open || undefined}><summary>{d.title}</summary><p className="mp-prose">{d.content}</p></details>)}</>,
     wholesale: p.content.wholesale.enabled && p.content.wholesale.content ? <aside className="mp-wholesale"><h2>{p.content.wholesale.title}</h2><p className="mp-prose">{p.content.wholesale.content}</p></aside> : null,
     related: p.related.length ? <section className="mp-related"><h2>{config.relatedText}</h2><div>{p.related.map(r => <a key={r.id} href={productHref(r.id)}>{r.image ? image(r.image, r.name) : <span className="mp-no-photo">Sin fotografía</span>}<h3>{r.name}</h3>{r.price !== null && r.currency && <p>{new Intl.NumberFormat("es-MX", { style: "currency", currency: r.currency }).format(r.price)}</p>}</a>)}</div></section> : null,
@@ -75,7 +77,7 @@ export function ProductDetail({ product: p, config = defaultProduct(), mediaBase
       {photos.length > 1 && <><div className="mp-gallery-nav"><button aria-label="Foto anterior" onClick={() => setPhoto((photoIndex + photos.length - 1) % photos.length)}>←</button><span>{photoIndex + 1} / {photos.length}</span><button aria-label="Foto siguiente" onClick={() => setPhoto((photoIndex + 1) % photos.length)}>→</button></div><div className={"mp-thumbs " + (config.gallery === "grid" ? "mp-grid" : "")}>{photos.map((f, i) => <button key={f.path} aria-label={`Ver foto ${i + 1}`} aria-pressed={i === photoIndex} onClick={() => setPhoto(i)}>{image(f.path, f.alt)}</button>)}</div></>}
     </section><div className="mp-info">{config.blocks.filter(b => b.enabled).map(b => blocks[b.kind] ? <section className={"mp-block mp-block-" + b.kind} key={b.kind}>{blocks[b.kind]}</section> : null)}
     <p className="mp-status" role="status" aria-live="polite">{message}</p></div></div>
-    {config.sticky && config.blocks.some(b => b.kind === "buy" && b.enabled) && <div className="mp-sticky"><div><strong>{p.name}</strong><small>{variant?.name ?? "Selecciona una variante"} · {price}</small></div>{buy}</div>}
+    {config.sticky && config.blocks.some(b => b.kind === "buy" && b.enabled) && <div className="mp-sticky"><div><strong className="mp-sticky-name">{p.name}</strong><strong className="mp-sticky-price">{price || p.name}</strong><small>{variant?.name ?? "Selecciona una variante"}<span className="mp-sticky-inline-price"> · {price}</span></small></div>{buy}</div>}
     <dialog onKeyDown={modalKeyboard} ref={guide} className="mp-modal" aria-labelledby="mp-guide-title"><button autoFocus onClick={() => guide.current?.close()}>Cerrar ×</button><h2 id="mp-guide-title">{config.guideText}</h2><p className="mp-prose">{g.content}</p>{g.imagePath && image(g.imagePath, config.guideText)}{g.rows.length > 0 && <div className="mp-table"><table><thead><tr>{g.columns.map((c, i) => <th key={i} scope="col">{c}</th>)}</tr></thead><tbody>{g.rows.map((r, i) => <tr key={i}>{r.map((c, j) => <td key={j}>{c}</td>)}</tr>)}</tbody></table></div>}</dialog>
     <dialog onKeyDown={modalKeyboard} ref={zoom} className="mp-modal mp-lightbox" aria-label="Fotografía ampliada"><button autoFocus onClick={() => zoom.current?.close()}>Cerrar ×</button>{photo && image(photo.path, photo.alt || p.name)}</dialog>
   </article>;

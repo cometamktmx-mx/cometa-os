@@ -17,6 +17,7 @@ const previewStyles = [
   "apps/magenta-storefront/app/atelier-adapter.css",
   "apps/magenta-storefront/app/atelier/movement-home.css",
   "apps/magenta-storefront/app/atelier/movement-commerce.css",
+  "apps/magenta-storefront/app/atelier/movement-catalog.css",
   "apps/magenta-storefront/app/atelier/movement-newsletter.css",
 ].map(file => readFileSync(resolve(process.cwd(), file), "utf8")).join("\n");
 const legacyPreviewStyles = ["checkout", "product", "home", "catalog"].map(file => readFileSync(resolve(process.cwd(), "packages/own-storefront/" + file + ".css"), "utf8")).join("\n");
