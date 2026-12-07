@@ -1,11 +1,48 @@
 import 'server-only';
 import Stripe from 'stripe';
 import {PosApiError,type PosRequestContext} from './server';
+import {isMagentaLaunchPreview} from '../comu/magenta-preview-isolation';
 import {storeStripeRuntime,assertStoreAccount,hasStoreConnectWebhook,type StorePaymentAccount} from '../../../packages/own-storefront/stripe-runtime';
 
-const configurationErrors=new Set(['STORE_PAYMENT_MODE_INVALID','STORE_LIVE_RELEASE_NOT_APPROVED','STORE_PAYMENT_KEY_MODE_MISMATCH']);
+const configurationErrors=new Set(['STORE_PAYMENT_MODE_INVALID','STORE_LIVE_RELEASE_NOT_APPROVED','STORE_LIVE_ONBOARDING_NOT_APPROVED','STORE_PAYMENT_KEY_MODE_MISMATCH']);
+
+export function storeOnboardingOrigin(env:Record<string,string|undefined>=process.env):URL|null{
+ try{
+  const u=new URL(env.STOREFRONT_ADMIN_ORIGIN??'');
+  return u.protocol==='https:'&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/'?u:null;
+ }catch{return null;}
+}
+export function requireStoreOnboardingOrigin():URL{
+ const origin=storeOnboardingOrigin();
+ if(!origin)throw new PosApiError(503,'POS_WEB_CONFIGURATION_REQUIRED','Falta configurar el origen administrativo autorizado.');
+ return origin;
+}
+
+// Administrative onboarding is separate from permission to accept payments.
+// Only production with an explicit opt-in may use a live key while the store's
+// live-release gate is closed. Never use this runtime in checkout or webhooks.
+export function storeOnboardingRuntime(brandSlug:string,env:Record<string,string|undefined>=process.env):ReturnType<typeof storeStripeRuntime>{
+ const liveCredentials=[env.STOREFRONT_STRIPE_LIVE_SECRET_KEY,env.STOREFRONT_STRIPE_LIVE_WEBHOOK_SECRET,env.STOREFRONT_STRIPE_LIVE_CONNECT_WEBHOOK_SECRET];
+ if(env.VERCEL_ENV==='preview'&&liveCredentials.some(value=>value&&value!=='PREVIEW_DISABLED'))throw Error('STORE_LIVE_ONBOARDING_NOT_APPROVED');
+ if(env.STOREFRONT_PAYMENTS_MODE==='live'&&env.STOREFRONT_LIVE_ENABLED!=='true'){
+  if(env.VERCEL_ENV!=='production'||env.STOREFRONT_LIVE_ONBOARDING_ENABLED!=='true')throw Error('STORE_LIVE_ONBOARDING_NOT_APPROVED');
+  const brands=(env.STOREFRONT_LIVE_ONBOARDING_BRANDS??'').split(',').map(value=>value.trim());
+  const validSlug=(value:string)=>typeof value==='string'&&value.length<=80&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+  if(!validSlug(brandSlug)||brands.length>32||brands.some(value=>!validSlug(value))||!brands.includes(brandSlug))throw Error('STORE_LIVE_ONBOARDING_NOT_APPROVED');
+  const key=env.STOREFRONT_STRIPE_LIVE_SECRET_KEY;
+  if(!key?.startsWith('sk_live_'))throw Error('STORE_PAYMENT_KEY_MODE_MISMATCH');
+  return {mode:'live',live:true,key,webhook:env.STOREFRONT_STRIPE_LIVE_WEBHOOK_SECRET,connectWebhook:env.STOREFRONT_STRIPE_LIVE_CONNECT_WEBHOOK_SECRET};
+ }
+ return storeStripeRuntime(env);
+}
 export function requireStoreStripeRuntime(){
  try{return storeStripeRuntime();}catch(error){
+  if(error instanceof Error&&configurationErrors.has(error.message))throw new PosApiError(503,'POS_WEB_CONFIGURATION_REQUIRED','Falta completar la configuración de pagos de este entorno. Contacta al administrador técnico.');
+  throw error;
+ }
+}
+export function requireStoreOnboardingRuntime(brandSlug:string){
+ try{return storeOnboardingRuntime(brandSlug);}catch(error){
   if(error instanceof Error&&configurationErrors.has(error.message))throw new PosApiError(503,'POS_WEB_CONFIGURATION_REQUIRED','Falta completar la configuración de pagos de este entorno. Contacta al administrador técnico.');
   throw error;
  }
@@ -16,14 +53,17 @@ export async function storePaymentState(c:PosRequestContext){
  const saved=await c.admin.from('store_payment_accounts').select('*').eq('brand_id',c.brand.id).eq('mode',mode).maybeSingle();
  if(saved.error)throw new PosApiError(503,'POS_WEB_LOOKUP_FAILED','No se pudo comprobar la cuenta receptora.');
  const binding=saved.data as StorePaymentAccount|null;
- let runtime:ReturnType<typeof storeStripeRuntime>;
- try{runtime=storeStripeRuntime();}catch(error){
-  if(error instanceof Error&&configurationErrors.has(error.message))return {mode,runtime:null,binding,account:null,ready:false,configurationReady:false};
-  throw error;
- }
- const configurationReady=hasStoreConnectWebhook(runtime.connectWebhook);
+ let runtime:ReturnType<typeof storeStripeRuntime>|null=null, paymentRuntime:ReturnType<typeof storeStripeRuntime>|null=null;
+ try{paymentRuntime=storeStripeRuntime();}catch(error){if(!(error instanceof Error&&configurationErrors.has(error.message)))throw error;}
+ try{runtime=storeOnboardingRuntime(c.brand.slug);}catch(error){if(!(error instanceof Error&&configurationErrors.has(error.message)))throw error;}
+ const previewMutationsBlocked=isMagentaLaunchPreview();
+ const configurationReady=!!paymentRuntime&&hasStoreConnectWebhook(paymentRuntime.connectWebhook);
+ const activationSupported=!previewMutationsBlocked&&configurationReady;
+ const onboardingOnly=mode==='live'&&process.env.STOREFRONT_LIVE_ENABLED!=='true';
+ const onboardingSupported=!previewMutationsBlocked&&!!runtime&&!!storeOnboardingOrigin()&&(configurationReady||onboardingOnly);
+ if(!runtime)return {mode,runtime:null,binding,account:null,ready:false,configurationReady,onboardingSupported,activationSupported};
  // An absent binding is not an instruction to use the platform account.
- if(!binding?.stripe_account_id)return {mode,runtime,binding,account:null,ready:false,configurationReady};
+ if(!binding?.stripe_account_id)return {mode,runtime,binding,account:null,ready:false,configurationReady,onboardingSupported,activationSupported};
  let account:Stripe.Account;
  try{
   account=await new Stripe(runtime.key,{timeout:10000,maxNetworkRetries:1}).accounts.retrieve(binding.stripe_account_id);
@@ -31,8 +71,8 @@ export async function storePaymentState(c:PosRequestContext){
  }catch{
   throw new PosApiError(503,'POS_WEB_LOOKUP_FAILED','No se pudo consultar la cuenta receptora en Stripe. Inténtalo de nuevo o contacta al administrador técnico.');
  }
- const ready=!!binding.active&&account.charges_enabled&&account.payouts_enabled&&account.details_submitted;
- return {mode,runtime,binding,account,ready,configurationReady};
+ const ready=!!paymentRuntime&&!!binding.active&&account.charges_enabled&&account.payouts_enabled&&account.details_submitted;
+ return {mode,runtime,binding,account,ready,configurationReady,onboardingSupported,activationSupported};
 }
 export async function syncStorePayment(c:PosRequestContext){
  const state=await storePaymentState(c);

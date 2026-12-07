@@ -4,19 +4,28 @@ import {requirePosOperationalAccess} from '@/lib/pos/access';
 import {assertWebAdministrator} from '@/lib/pos/product-web';
 import {getPosMode,requireRetailPermission} from '@/lib/pos/staff-server';
 import {getBrandSlugFromUrl,handlePosError,PosApiError} from '@/lib/pos/server';
-import {storePaymentState,syncStorePayment,requireStoreStripeRuntime} from '@/lib/pos/store-payments';
+import {isMagentaLaunchPreview} from '@/lib/comu/magenta-preview-isolation';
+import {storePaymentState,syncStorePayment,requireStoreStripeRuntime,requireStoreOnboardingRuntime,requireStoreOnboardingOrigin} from '@/lib/pos/store-payments';
 import {assertStoreAccount,hasStoreConnectWebhook,type StorePaymentAccount} from '../../../../../../packages/own-storefront/stripe-runtime';
 export const dynamic='force-dynamic';
 const reply=(data:unknown)=>Response.json(data,{headers:{'Cache-Control':'private, no-store'}});
 async function context(request:Request,mutation=false){const c=mutation?await requirePosMutationAccess({brandSlug:getBrandSlugFromUrl(request),operation:'settings.manage'}):await requirePosOperationalAccess({brandSlug:getBrandSlugFromUrl(request),entitlement:'pos.access'});assertWebAdministrator(c);await requireRetailPermission(c,"SETTINGS");if(await getPosMode(c)!=='RETAIL')throw new PosApiError(409,'POS_WEB_RETAIL_ONLY','Disponible para Retail.');return c;}
-export async function GET(request:Request){try{const c=await context(request),s=await storePaymentState(c);return reply({mode:s.mode,connected:!!s.binding?.stripe_account_id,active:s.ready,account:s.binding?.stripe_account_id??null,chargesEnabled:s.account?.charges_enabled??null,payoutsEnabled:s.account?.payouts_enabled??null,detailsSubmitted:s.account?.details_submitted??null,configurationReady:s.configurationReady,status:!s.binding?.stripe_account_id?'NOT_CONNECTED':s.ready?'ENABLED':'PENDING',onboardingSupported:s.configurationReady});}catch(e){return handlePosError(e);}}
+export async function GET(request:Request){try{const c=await context(request),s=await storePaymentState(c);return reply({mode:s.mode,connected:!!s.binding?.stripe_account_id,active:s.ready,account:s.binding?.stripe_account_id??null,chargesEnabled:s.account?.charges_enabled??null,payoutsEnabled:s.account?.payouts_enabled??null,detailsSubmitted:s.account?.details_submitted??null,configurationReady:s.configurationReady,status:!s.binding?.stripe_account_id?'NOT_CONNECTED':s.ready?'ENABLED':'PENDING',onboardingSupported:s.onboardingSupported,activationSupported:s.activationSupported});}catch(e){return handlePosError(e);}}
 export async function POST(request:Request){try{
- const c=await context(request,true),text=await request.text();if(text.length>2000)throw new PosApiError(400,'POS_VALIDATION_ERROR','Solicitud inválida.');let body:unknown;try{body=JSON.parse(text);}catch{throw new PosApiError(400,'POS_VALIDATION_ERROR','Solicitud inválida.');}
+ const c=await context(request,true);
+ // The isolated Preview must also be safe when a handler is invoked directly.
+ // Authenticate and authorize first; block every payment mutation before effects.
+ if(isMagentaLaunchPreview())throw new PosApiError(503,'MAGENTA_PREVIEW_API_DISABLED','La conexión de pagos no está disponible en esta vista previa.');
+ const text=await request.text();if(text.length>2000)throw new PosApiError(400,'POS_VALIDATION_ERROR','Solicitud inválida.');let body:unknown;try{body=JSON.parse(text);}catch{throw new PosApiError(400,'POS_VALIDATION_ERROR','Solicitud inválida.');}
  if(!body||typeof body!=='object'||Array.isArray(body))throw new PosApiError(400,'POS_VALIDATION_ERROR','Solicitud inválida.');const b=body as Record<string,unknown>;
  if(Object.keys(b).some(k=>!['action','country'].includes(k))||typeof b.action!=='string'||!['create','onboard','sync','activate'].includes(b.action))throw new PosApiError(400,'POS_VALIDATION_ERROR','Acción inválida.');
- const runtime=requireStoreStripeRuntime(),stripe=new Stripe(runtime.key,{timeout:20000,maxNetworkRetries:2});
+ if(b.action==='create'&&(typeof b.country!=='string'||!/^[A-Z]{2}$/.test(b.country)))throw new PosApiError(400,'POS_VALIDATION_ERROR','Indica el país legal de la cuenta con dos letras.');
+ // Validate the return origin before creating a Stripe account or mutating its binding.
+ const origin=b.action==='create'||b.action==='onboard'?requireStoreOnboardingOrigin():null;
+ // Account setup has its own gate. Activating a merchant for purchases still
+ // requires the unchanged live-release runtime before any synchronization.
+ const runtime=b.action==='activate'?requireStoreStripeRuntime():requireStoreOnboardingRuntime(c.brand.slug),stripe=new Stripe(runtime.key,{timeout:20000,maxNetworkRetries:2});
  if(b.action==='create'){
-  if(typeof b.country!=='string'||!/^[A-Z]{2}$/.test(b.country))throw new PosApiError(400,'POS_VALIDATION_ERROR','Indica el país legal de la cuenta con dos letras.');
   const prepared=await c.admin.rpc('store_payment_prepare_m9',{p_brand:c.brand.slug,p_actor:c.user.userId,p_mode:runtime.mode,p_country:b.country});if(prepared.error)throw new PosApiError(409,'POS_WEB_CONFLICT','No se pudo preparar la cuenta. Revisa país y permisos.');const row=prepared.data as StorePaymentAccount;
   if(row.stripe_account_id)return reply({created:false,account:row.stripe_account_id});
   if(Date.now()-Date.parse(row.request_started_at)>23*3600000)throw new PosApiError(409,'POS_WEB_CONFLICT','La creación requiere conciliación antes de reintentar.');
@@ -29,9 +38,8 @@ export async function POST(request:Request){try{
   const result=await c.admin.rpc('store_payment_activate_m9',{p_brand:c.brand.slug,p_actor:c.user.userId,p_mode:runtime.mode});if(result.error)throw new PosApiError(409,'POS_WEB_SAVE_FAILED','Completa la configuración y habilita cobros y depósitos antes de activar.');return reply({active:true,mode:runtime.mode});
  }
  if(b.action==='sync')return reply({chargesEnabled:state.account.charges_enabled,payoutsEnabled:state.account.payouts_enabled,detailsSubmitted:state.account.details_submitted});
- const origin=process.env.STOREFRONT_ADMIN_ORIGIN;let u:URL;try{u=new URL(origin??'');}catch{throw new PosApiError(503,'POS_WEB_SAVE_FAILED','Falta el origen administrativo autorizado.');}
- if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash||u.pathname!=='/')throw new PosApiError(503,'POS_WEB_SAVE_FAILED','Origen administrativo inválido.');
+ if(!origin)throw new PosApiError(503,'POS_WEB_CONFIGURATION_REQUIRED','Falta configurar el origen administrativo autorizado.');
  const returnPath='/brand/'+encodeURIComponent(c.brand.slug)+'/pos/online-store';
- const link=await stripe.accountLinks.create({account:state.account.id,type:'account_onboarding',return_url:u.origin+returnPath+'?section=payments&connect=return',refresh_url:u.origin+returnPath+'?section=payments&connect=refresh'});
+ const link=await stripe.accountLinks.create({account:state.account.id,type:'account_onboarding',return_url:origin.origin+returnPath+'?section=payments&connect=return',refresh_url:origin.origin+returnPath+'?section=payments&connect=refresh'});
  return reply({url:link.url,expiresAt:link.expires_at});
 }catch(e){return handlePosError(e);}}
