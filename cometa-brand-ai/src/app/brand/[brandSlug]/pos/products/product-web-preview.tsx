@@ -17,18 +17,22 @@ export function ProductWebPreview({ content, catalog, media, related }: { conten
   const [colorId, setColorId] = useState("");
   const [variantId, setVariantId] = useState("");
   const [photoIndex, setPhotoIndex] = useState(0);
+  const [failedPhotos, setFailedPhotos] = useState<string[]>([]);
+  const [failedGeneral, setFailedGeneral] = useState<string[]>([]);
   const [guideOpen, setGuideOpen] = useState(false);
   const color = content.colors.find(c => c.id === colorId) ?? content.colors[0];
-  const photos = color ? webPhotos(content, color.id) : [];
+  const photos = (color ? webPhotos(content, color.id) : []).filter(photo => Boolean(media[photo.path]) && !failedPhotos.includes(photo.path));
   const variants = catalog.variants.filter(v => v.active && (color ? color.variantIds.includes(v.id) : !content.colors.length));
   const variant = variants.find(v => v.id === variantId) ?? variants[0];
   const photo = photos[photoIndex] ?? photos[0];
+  const generalImage = !photo && catalog.generalImageUrl && !failedGeneral.includes(catalog.generalImageUrl) ? catalog.generalImageUrl : null;
   const hasGuide = Boolean(content.guide.content || content.guide.imagePath || content.guide.rows.length);
   return <div className="pw-store">
     <header className="pw-store-header"><span aria-hidden="true">☰</span><strong>{catalog.brandName}</strong><span aria-hidden="true">◇</span></header>
     <div className="pw-store-product">
       <div className="pw-gallery">
-        <div className="pw-hero-image">{photo && media[photo.path] ?  <img src={media[photo.path]} alt={photo.alt || catalog.name} /> : <p>Sin fotos asignadas a este color</p>}</div>
+        <div className="pw-hero-image">{photo ? <img src={media[photo.path]} alt={photo.alt || catalog.name} onError={() => { setFailedPhotos(previous => [...previous, photo.path]); setPhotoIndex(0); }} /> : generalImage ? <img src={generalImage} alt={`Imagen general de ${catalog.name}`} onError={() => setFailedGeneral(previous => [...previous, generalImage])} /> : <p>Sin fotos asignadas a este color</p>}</div>
+        {generalImage && <p>Imagen general del modelo. Fotografía del color seleccionado pendiente</p>}
         <div className="pw-thumbnails">{photos.map((p, i) => <button type="button" key={p.path} aria-label={`Ver foto ${i + 1}`} aria-pressed={p === photo} onClick={() => setPhotoIndex(i)}><img src={media[p.path]} alt={p.alt} /></button>)}</div>
       </div>
       <div className="pw-store-info"><p className="pw-eyebrow">{catalog.brandName}</p><h2>{catalog.name}</h2>

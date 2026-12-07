@@ -23,6 +23,6 @@ export function catalogHref(q: CatalogQuery, patch: Partial<CatalogQuery> = {}) 
   return "/catalogo?" + params.toString();
 }
 export type CatalogColor = { id: string; name: string; hex: string; swatch: string; photos: { path: string; alt: string }[]; min: number; max: number; available: boolean | null };
-export type CatalogProduct = { id: string; name: string; min: number; max: number; currency: string | null; available: boolean | null; colors: CatalogColor[] };
+export type CatalogProduct = { id: string; name: string; min: number; max: number; currency: string | null; available: boolean | null; colors: CatalogColor[]; generalImage?: string | null };
 export type Facet = { value: string; label: string; count: number };
 export type CatalogResult = { products: CatalogProduct[]; total: number; page: number; perPage: number; categories: Facet[]; colors: Facet[]; sizes: Facet[] };

@@ -5,6 +5,7 @@ import { assertWebAdministrator } from "@/lib/pos/product-web";
 import { getPosMode } from "@/lib/pos/staff-server";
 import { readOnlineStoreService } from "@/lib/workspace/online-store-access";
 import { appearanceCatalogPreview, catalogPreviewOptions } from "@/lib/pos/appearance-catalog-preview";
+import { addGeneralImages } from "@/lib/pos/storefront-general-images";
 import { detectStorefrontVideo, isOwnedStorefrontVideo, MAX_STOREFRONT_VIDEO_BYTES } from "../../../../../../packages/own-storefront/video-contract";
 import { catalogDestination, emptyAppearance, parseAppearance } from "../../../../../../packages/own-storefront/contract";
 export const dynamic = "force-dynamic";
@@ -16,6 +17,8 @@ export async function GET(request: Request) {
     assertWebAdministrator(c);
     if (await getPosMode(c) !== "RETAIL") throw new PosApiError(409, "POS_WEB_RETAIL_ONLY", "Apariencia disponible para Retail.");
     const query = new URL(request.url).searchParams;
+    const getMediaBase = () => c.admin.storage.from("pos-products").getPublicUrl("").data.publicUrl.replace(/\/?$/, "/");
+    const addImages = <T extends { id: string }>(products: T[]) => addGeneralImages(products, c.brand.slug, ids => c.admin.rpc("brand_storefront_general_images_v1", { p_brand_slug: c.brand.slug, p_ids: ids, p_media_base: getMediaBase() }));
     if (query.get("media") === "1") {
       const folders = await c.admin.storage.from("pos-products").list(c.brand.slug + "/web", { limit: 100, sortBy: { column: "created_at", order: "desc" } });
       if (folders.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudieron cargar los archivos.");
@@ -49,19 +52,25 @@ export async function GET(request: Request) {
             if (result.error || !result.data) throw Error("CATALOG_PREVIEW_UNAVAILABLE");
             return result.data;
           }, options.sort, options.perPage);
-          return ok({ preview });
+          return ok({ preview: { ...preview, products: await addImages(preview.products as { id: string }[]) } });
         } catch { throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar una vista consistente del catálogo. Intenta de nuevo."); }
       }
       const result = await c.admin.rpc("brand_storefront_catalog_m4", { p_brand_slug: c.brand.slug, p_query: query.get("preview") === "home" ? { page: 1, perPage: 48, sort: "newest" } : {} });
       if (result.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar el catálogo.");
-      return ok({ preview: result.data });
+      if (!result.data) return ok({ preview: result.data });
+      try { return ok({ preview: { ...result.data, products: await addImages(result.data.products) } }); }
+      catch { throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar el catálogo."); }
     }
     if (query.get("preview") === "product") {
       const id = query.get("product") ?? "";
       if (!/^[0-9a-f-]{36}$/i.test(id)) throw new PosApiError(400, "POS_VALIDATION_ERROR", "Selecciona un producto.");
       const result = await c.admin.rpc("brand_storefront_product_m5", { p_brand_slug: c.brand.slug, p_product: id });
       if (result.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar el producto.");
-      return ok({ preview: result.data });
+      if (!result.data) return ok({ preview: result.data });
+      try {
+        const [product] = await addImages([result.data.product as { id: string }]);
+        return ok({ preview: { ...result.data, product } });
+      } catch { throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar el producto."); }
     }
     const record = await c.admin.from("brand_storefront_appearance").select("revision,draft,published,published_revision").eq("brand_id", c.brand.id).maybeSingle();
     const search = (new URL(request.url).searchParams.get("search") ?? "").trim();
@@ -88,7 +97,7 @@ export async function GET(request: Request) {
     const cards = await c.admin.rpc("brand_storefront_cards_m3", { p_brand_slug: c.brand.slug, p_ids: [...new Set([...selected, ...(candidates.data ?? []).map(p => p.id)])] });
     if (cards.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudieron verificar los productos publicados.");
     const service = await readOnlineStoreService(c.admin, c.brand.id);
-    const mediaBase = c.admin.storage.from("pos-products").getPublicUrl("").data.publicUrl.replace(/\/?$/, "/");
+    const mediaBase = getMediaBase();
     const ids = (candidates.data ?? []).map(p=>p.id);
     const [channels, contents] = ids.length ? await Promise.all([
       c.admin.from("pos_product_sales_channels").select("product_id,online_requested").in("product_id",ids),

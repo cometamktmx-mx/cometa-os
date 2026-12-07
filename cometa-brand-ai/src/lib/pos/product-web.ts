@@ -2,7 +2,7 @@ import "server-only";
 import { PosApiError, type PosRequestContext } from "./server";
 import { getPosMode } from "./staff-server";
 import { readProductChannels } from "./product-channels";
-import { emptyWebContent, parseWebContent, webMediaPaths, type WebCatalog, type WebRecord } from "./product-web-contract";
+import { emptyWebContent, generalProductImageUrl, parseWebContent, webMediaPaths, type WebCatalog, type WebRecord } from "./product-web-contract";
 
 export function assertWebAdministrator(context: PosRequestContext) {
   // Same canonical A1 authority; retain POS's authenticated transport/context.
@@ -15,7 +15,7 @@ export async function readProductWeb(context: PosRequestContext, id: string, loc
   if (await getPosMode(context) !== "RETAIL") throw new PosApiError(409, "POS_WEB_RETAIL_ONLY", "Ficha web disponible para Retail.");
   const { admin, brand } = context;
   const channels = await readProductChannels(context, id);
-  const product = await admin.from("pos_products").select("id,name").eq("id", id).eq("brand_slug", brand.slug).maybeSingle();
+  const product = await admin.from("pos_products").select("id,name,image_url").eq("id", id).eq("brand_slug", brand.slug).maybeSingle();
   const record = await admin.from("pos_product_web_content").select("revision,draft,published,published_revision").eq("product_id", id).eq("brand_id", brand.id).maybeSingle();
   const variants = await admin.from("pos_product_variants").select("id,name,attributes,price,active").eq("product_id", id).eq("brand_slug", brand.slug).order("id");
   if (product.error || record.error || variants.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar la ficha web.");
@@ -40,7 +40,8 @@ export async function readProductWeb(context: PosRequestContext, id: string, loc
   if (locationId && !locations.data?.length) throw new PosApiError(403, "POS_LOCATION_DENIED", "Sucursal no disponible en esta marca.");
   const currencies = [...new Set((locations.data ?? []).map(l => String(l.currency)))];
   const currency = currencies.length === 1 && /^[A-Z]{3}$/.test(currencies[0]) ? currencies[0] : null;
-  const catalog: WebCatalog = { id, name: product.data.name, brandName: brand.name, currency, variants: (variants.data ?? []).map(v => ({
+  const generalImageUrl = generalProductImageUrl(product.data.image_url, brand.slug, admin.storage.from("pos-products").getPublicUrl("").data.publicUrl);
+  const catalog: WebCatalog = { id, name: product.data.name, brandName: brand.name, currency, generalImageUrl, variants: (variants.data ?? []).map(v => ({
     id: v.id, name: v.name, attributes: v.attributes ?? {}, price: Number(v.price), active: v.active,
     available: inventory.filter(i => i.variant_id === v.id).reduce((n, i) => n + Math.max(0, Number(i.quantity) - Number(i.reserved_quantity)), 0),
   })) };

@@ -3,18 +3,21 @@ import { useRef, useState, type CSSProperties } from "react";
 import { productHref } from "./product-contract";
 import { mediaUrl, type Appearance } from "./contract";
 import { catalogHref, type CatalogConfig, type CatalogProduct, type CatalogQuery, type CatalogResult, type Facet } from "./catalog-contract";
+import { generalImageNotice, productImages } from "./product-images";
 
 export function CatalogCard({ product: p, config, mediaBase, initialColor = "", initialSize = "" }: { product: CatalogProduct; config: CatalogConfig; mediaBase: string; initialColor?: string; initialSize?: string }) {
   const [selected, setSelected] = useState(p.colors.find(c => c.name.toLowerCase() === initialColor.toLowerCase())?.id ?? p.colors[0]?.id ?? "");
   const color = p.colors.find(c => c.id === selected);
   const [failedPhotos, setFailedPhotos] = useState<string[]>([]);
-  const photos = (color?.photos ?? []).filter(photo => !failedPhotos.includes(photo.path));
+  const images = productImages(color?.photos ?? [], p.generalImage, failedPhotos);
+  const photos = images.kind === "color" ? images.photos : [];
+  const generalImage = images.kind === "general" ? images.photos[0].path : null;
   const min = color?.min ?? p.min, max = color?.max ?? p.max, available = color ? color.available : p.available;
   const price = p.currency && /^[A-Z]{3}$/.test(p.currency) ? new Intl.NumberFormat("es-MX", { style: "currency", currency: p.currency }).format(min) : null;
   return <article className="mc-card"><a href={productHref(p.id, color?.id, "", initialSize)} key={color?.id ?? "no-color"} className={"mc-photo mc-ratio-" + config.ratio}>
-    {photos[0] ? <><img src={mediaUrl(mediaBase,photos[0].path)} alt={photos[0].alt || p.name} loading="lazy" onError={() => setFailedPhotos(previous => [...previous, photos[0].path])} />{config.secondImage && photos[1] && <img className="mc-second" src={mediaUrl(mediaBase,photos[1].path)} alt={photos[1].alt || p.name} loading="lazy" onError={() => setFailedPhotos(previous => [...previous, photos[1].path])} />}</> : <div className="mc-placeholder"><span>◇</span><p>Fotografía no disponible{color?.name ? ` en ${color.name}` : ""}</p></div>}
+    {photos[0] ? <><img src={mediaUrl(mediaBase,photos[0].path)} alt={photos[0].alt || p.name} loading="lazy" onError={() => setFailedPhotos(previous => [...previous, photos[0].path])} />{config.secondImage && photos[1] && <img className="mc-second" src={mediaUrl(mediaBase,photos[1].path)} alt={photos[1].alt || p.name} loading="lazy" onError={() => setFailedPhotos(previous => [...previous, photos[1].path])} />}</> : generalImage ? <img src={mediaUrl(mediaBase,generalImage)} alt={`Imagen general de ${p.name}`} loading="lazy" onError={() => setFailedPhotos(previous => [...previous, generalImage])} /> : <div className="mc-placeholder"><span>◇</span><p>Fotografía no disponible{color?.name ? ` en ${color.name}` : ""}</p></div>}
     {available !== true && <small className="mc-soldout">{available === null ? "Disponibilidad por confirmar" : "Agotado"}</small>}
-  </a><h2><a href={productHref(p.id, color?.id, "", initialSize)}>{p.name}</a></h2>{price && <p className="mc-price">{min !== max ? "Desde " : ""}{price}</p>}
+  </a>{generalImage && <p className="mc-general-image-notice">{generalImageNotice}</p>}<h2><a href={productHref(p.id, color?.id, "", initialSize)}>{p.name}</a></h2>{price && <p className="mc-price">{min !== max ? "Desde " : ""}{price}</p>}
     {config.swatches && p.colors.some(c => c.name) && <div className="mc-swatches" aria-label={"Colores de " + p.name}>{p.colors.map(c => <button type="button" key={c.id} aria-label={c.name} aria-pressed={c.id === selected} title={c.hex || c.swatch ? c.name : c.name + " · tono sin configurar"} onClick={() => setSelected(c.id)}><span style={{ backgroundColor: /^#[a-f0-9]{6}$/i.test(c.hex) ? c.hex : undefined }} className={!c.hex && !c.swatch ? "mc-neutral" : ""}>{c.swatch && <img src={mediaUrl(mediaBase,c.swatch)} alt="" />}</span></button>)}</div>}
     {color && <small className="mc-color-name" aria-live="polite">{color.name}</small>}
   </article>;

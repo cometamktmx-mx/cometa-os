@@ -5,6 +5,7 @@ import { webPhotos } from "../../src/lib/pos/product-web-contract";
 import { mediaUrl } from "./contract";
 import { defaultProduct, initialProductSelection, productHref, type ProductConfig, type PublicProduct } from "./product-contract";
 import { addToBag, readBag } from "./bag";
+import { generalImageNotice, productImages } from "./product-images";
 
 function modalKeyboard(event: KeyboardEvent<HTMLDialogElement>) {
   if (event.key !== "Tab") return;
@@ -22,7 +23,10 @@ export function ProductDetail({ product: p, config = defaultProduct(), mediaBase
   const variants = p.variants.filter(v => !color || color.variantIds.includes(v.id));
   const variant = variants.find(v => v.id === selection.variantId);
   const [failedPhotos, setFailedPhotos] = useState<string[]>([]);
-  const photos = (color ? webPhotos(p.content, color.id) : []).filter(f => !failedPhotos.includes(f.path)), photo = photos[photoIndex] ?? photos[0];
+  const images = productImages(color ? webPhotos(p.content, color.id) : [], p.generalImage, failedPhotos);
+  const photos = images.kind === "color" ? images.photos : [];
+  const generalImage = images.kind === "general" ? images.photos[0].path : null;
+  const photo = photos[photoIndex] ?? photos[0] ?? (generalImage ? { path: generalImage, alt: `Imagen general de ${p.name}` } : null);
   const money = (price: number) => p.currency ? new Intl.NumberFormat("es-MX", { style: "currency", currency: p.currency }).format(price) : "Precio no disponible";
   const price = variant ? money(variant.price) : variants.length ? `${new Set(variants.map(v => v.price)).size > 1 ? "Desde " : ""}${money(Math.min(...variants.map(v => v.price)))}` : "";
   const canBuy = variant?.available === true && !!p.currency && !busy && Number.isInteger(quantity) && quantity > 0 && quantity <= 99;
@@ -67,6 +71,7 @@ export function ProductDetail({ product: p, config = defaultProduct(), mediaBase
     <div className="mp-top"><nav aria-label="Ruta del producto"><Link href="/">Inicio</Link> / <a href="/catalogo">Catálogo</a></nav><a href="/bolsa" aria-label={`Bolsa: ${count} unidades`}>Mi bolsa · {count}</a></div>
     <div className="mp-layout"><section className="mp-gallery" aria-label="Fotografías del producto">
       <div className="mp-stage" key={color?.id ?? "none"}>{photo ? <><img src={mediaUrl(mediaBase, photo.path)} alt={photo.alt || p.name} onError={() => { setFailedPhotos(previous => [...previous, photo.path]); setPhoto(0); }} /><button className="mp-zoom" aria-label="Ampliar fotografía" onClick={() => zoom.current?.showModal()}>＋</button></> : <div className="mp-no-photo">Fotografía no disponible para este color</div>}</div>
+      {generalImage && <p className="mp-general-image-notice">{generalImageNotice}</p>}
       {photos.length > 1 && <><div className="mp-gallery-nav"><button aria-label="Foto anterior" onClick={() => setPhoto((photoIndex + photos.length - 1) % photos.length)}>←</button><span>{photoIndex + 1} / {photos.length}</span><button aria-label="Foto siguiente" onClick={() => setPhoto((photoIndex + 1) % photos.length)}>→</button></div><div className={"mp-thumbs " + (config.gallery === "grid" ? "mp-grid" : "")}>{photos.map((f, i) => <button key={f.path} aria-label={`Ver foto ${i + 1}`} aria-pressed={i === photoIndex} onClick={() => setPhoto(i)}>{image(f.path, f.alt)}</button>)}</div></>}
     </section><div className="mp-info">{config.blocks.filter(b => b.enabled).map(b => blocks[b.kind] ? <section className={"mp-block mp-block-" + b.kind} key={b.kind}>{blocks[b.kind]}</section> : null)}
     <p className="mp-status" role="status" aria-live="polite">{message}</p></div></div>
