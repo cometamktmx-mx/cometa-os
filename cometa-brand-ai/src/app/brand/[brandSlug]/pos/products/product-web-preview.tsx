@@ -12,11 +12,12 @@ export function BenefitIcon({ icon }: { icon: WebIcon }) {
   return <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true"><path d={paths[icon]} /></svg>;
 }
 export function ColorCircle({ color, media, selected, onClick }: { color: WebColor; media: Record<string, string>; selected: boolean; onClick: () => void }) {
-  const missing=!color.hex&&!color.swatchPath;
-  return <button type="button" className={`pw-swatch ${selected ? "selected" : ""} ${missing ? "neutral pw-swatch-name" : ""}`} title={`${color.name || "Sin nombre"}${missing ? " · tono pendiente de configurar" : ""}`} aria-label={`Color ${color.name || "sin nombre"}`} aria-pressed={selected} onClick={onClick} style={{ backgroundColor: color.hex || undefined }}>
-    {color.swatchPath && media[color.swatchPath] ? <img src={media[color.swatchPath]} alt="" /> : null}
-    {missing ? <span>{color.name || "Sin nombre"}</span> : null}
-  </button>;
+  const [failedSwatch, setFailedSwatch] = useState("");
+  const swatch = color.swatchPath && failedSwatch !== color.swatchPath ? media[color.swatchPath] : "";
+  const missing = !color.hex && !swatch;
+  return <span className="pw-swatch-wrap"><button type="button" className={`pw-swatch ${selected ? "selected" : ""} ${missing ? "neutral" : ""}`} title={`${color.name || "Sin nombre"}${missing ? " · tono pendiente de configurar" : ""}`} aria-label={`Color ${color.name || "sin nombre"}`} aria-pressed={selected} onClick={onClick} style={{ backgroundColor: color.hex || undefined }}>
+    {swatch ? <img src={swatch} alt="" onError={() => setFailedSwatch(color.swatchPath)} /> : null}
+  </button><span className="pw-color-focus" aria-hidden="true">{color.name || "Sin nombre"}</span></span>;
 }
 
 /** Adapts the live draft to the same public component without writing it. */

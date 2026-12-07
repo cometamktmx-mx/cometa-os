@@ -127,7 +127,6 @@
 .atelier-store .mp-product .mp-price { color: var(--movement-ink); font-size: 24px; font-weight: 700; }
 .atelier-store .mp-product legend { font-size: 12px; font-weight: 700; letter-spacing: .07em; }
 .atelier-store .mp-product .mp-colors button { width: 44px; height: 44px; min-height: 44px; border-color: var(--movement-paper); }
-.atelier-store .mp-product .mp-colors button.mp-color-text { width: auto; height: auto; min-height: 44px; max-width: 100%; padding: 9px 13px; border: 1px solid var(--movement-line); border-radius: 3px; background: transparent; color: var(--movement-ink); line-height: 1.25; overflow-wrap: anywhere; }
 .atelier-store .mp-product .mp-colors button[aria-pressed=true] { outline-color: var(--movement-accent); }
 .atelier-store .mp-product .mp-options button { min-width: 48px; min-height: 44px; border: 1px solid var(--movement-line); border-radius: 2px; color: var(--movement-ink); }
 .atelier-store .mp-product .mp-options button[aria-pressed=true] { background: var(--movement-ink); border-color: var(--movement-ink); color: white; }

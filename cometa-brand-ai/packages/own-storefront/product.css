@@ -28,5 +28,6 @@
 }
 .mp-general-image-notice{font-size:12px;line-height:1.45;margin:10px 0;color:var(--mag-ink)}
 .mp-quantity-control{display:inline-flex;align-items:center}.mp-quantity-adjust{display:none}.mp-sticky .mp-sticky-price{display:none}
-.mp-colors button.mp-color-text{width:auto;height:auto;min-height:44px;max-width:100%;padding:9px 13px;border:1px solid #d9c8cf;border-radius:3px;background:transparent;color:var(--mag-ink);line-height:1.25;overflow-wrap:anywhere}
+.mp-colors button.mp-color-neutral{background:#e5e5e5}
+.mp-color-focus{margin:8px 0 0;font-size:12px;line-height:1.4;color:var(--mag-ink)}
 .mp-single-variant p{margin:4px 0 0}

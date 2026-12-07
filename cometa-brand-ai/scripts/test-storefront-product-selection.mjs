@@ -22,7 +22,17 @@ const content=node=>Array.isArray(node)?node.map(content).join(''):node&&typeof 
 const buttons=(tree,text)=>find(tree,node=>node.type==='button'&&content(node)===text);
 let tree=render();
 assert.equal(label(tree,'Color Rosa').props['aria-pressed'],true);
-assert.equal(classes(tree,'mp-color-text').length,4);
+assert.equal(classes(tree,'mp-color-neutral').length,4);
+assert.equal(content(label(tree,'Color Azul')),'');
+label(tree,'Color Azul').props.onFocus();tree=render();
+assert.ok(content(classes(tree,'mp-color-focus')[0]).includes('Azul'));
+assert.ok(find(tree,node=>node.type==='legend'&&content(node)==='Color · Rosa').length===1);
+assert.equal(label(tree,'Color Rosa').props['aria-pressed'],true);assert.equal(label(tree,'Color Azul').props['aria-pressed'],false);
+label(tree,'Color Azul').props.onBlur();tree=render();assert.equal(classes(tree,'mp-color-focus').length,0);
+product.content.colors[0].hex='#ab4321';product.content.colors[1].swatchPath='brand/web/swatches/blue.jpg';tree=render();
+assert.equal(label(tree,'Color Rosa').props.style.backgroundColor,'#ab4321');
+const blueImage=find(label(tree,'Color Azul'),node=>node.type==='img')[0];assert.ok(blueImage);blueImage.props.onError();tree=render();
+assert.equal(find(label(tree,'Color Azul'),node=>node.type==='img').length,0);assert.equal(label(tree,'Color Azul').props.className,'mp-color-neutral');
 assert.equal(buttons(tree,'S').length,1);assert.equal(buttons(tree,'MAgotado').length,1);
 assert.ok(classes(tree,'mp-buy').every(b=>b.props.disabled));
 buttons(tree,'S')[0].props.onClick();tree=render();assert.ok(classes(tree,'mp-buy').every(b=>!b.props.disabled));
