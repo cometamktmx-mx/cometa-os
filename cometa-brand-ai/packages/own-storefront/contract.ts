@@ -22,7 +22,7 @@ export type Appearance = {
   font: "editorial" | "modern"; spacing: number; motion: boolean; entrance: boolean;
   navigation: { title: string; url: string }[]; sections: Section[];
 };
-export type ProductCard = { id: string; name: string; image: string | null; price: number | null; currency: string | null; soldOut: boolean | null };
+export type ProductCard = { id: string; name: string; image: string | null; price: number | null; currency: string | null; soldOut: boolean | null; generalImage?: string | null };
 export type HomeData = { appearance: Appearance; products: ProductCard[]; mediaBase: string };
 export const emptyEntry = (): Entry => ({ title: "", text: "", image: "", url: "", productId: "" });
 export const emptyAppearance = (): Appearance => ({ name: "", logo: "", announcement: "", footer: "", paper: "#fff9f5", ink: "#29191f", accent: "#740a32", soft: "#fce5ec", font: "editorial", spacing: 64, motion: true, entrance: true, navigation: [], sections: sectionKinds.map(kind => ({ kind, enabled: false, title: "", text: "", image: "", url: "", entries: [] })) });

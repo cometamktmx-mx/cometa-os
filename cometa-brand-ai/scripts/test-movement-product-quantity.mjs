@@ -71,6 +71,7 @@ assert.equal(byLabel(tree,'Cantidad').props.value,1);
 byLabel(tree,'Color Azul').props.onClick(); tree=render();
 assert.equal(byLabel(tree,'Color Azul').props['aria-pressed'],true);
 assert.equal(byClass(tree,'mp-thumbs').length,0); // general image is not fabricated into color photos
-assert.ok(byClass(tree,'mp-buy').every(button=>button.props.disabled)); // variant must be selected again
+assert.ok(byClass(tree,'mp-buy').every(button=>!button.props.disabled)); // the only real variant is selected automatically
+assert.equal(byClass(tree,'mp-single-variant').length,1);
 assert.equal(byClass(tree,'mp-general-image-notice').length,1);
 console.log('PASS Movimiento product: quantity boundaries, invalid input, color selection and truthful gallery.');

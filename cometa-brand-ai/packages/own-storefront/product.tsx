@@ -3,9 +3,23 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type KeyboardEvent } from "react";
 import { webPhotos } from "../../src/lib/pos/product-web-contract";
 import { mediaUrl } from "./contract";
-import { defaultProduct, initialProductSelection, productHref, type ProductConfig, type PublicProduct } from "./product-contract";
+import { defaultProduct, initialProductSelection, productHref, productSelectionForColor, reconcileProductSelection, variantOtherOptions, variantSize, variantsForColor, type ProductConfig, type PublicProduct } from "./product-contract";
 import { addToBag, readBag } from "./bag";
 import { generalImageNotice, productImages } from "./product-images";
+import type { ProductCard } from "./contract";
+
+function RelatedProductCard({ product, source, excluded }: { product: ProductCard; source: (path: string) => string; excluded: Set<string> }) {
+  const [failed, setFailed] = useState<string[]>([]);
+  const canonical = (path: string) => { try { const url=source(path); return url ? new URL(url, "https://preview.invalid").href : ""; } catch { return ""; } };
+  const available = (path: string | null | undefined) => Boolean(path && !failed.includes(path) && canonical(path) && !excluded.has(canonical(path)));
+  const chosen = available(product.image) ? product.image : available(product.generalImage) ? product.generalImage : null;
+  return <a href={productHref(product.id)} className="mp-related-card">
+    {chosen ? <img src={source(chosen)} alt={product.name} onError={() => setFailed(previous => [...previous, chosen])}/> : <span className="mp-no-photo">Fotografía no disponible</span>}
+    {chosen && chosen === product.generalImage && <small>Imagen general</small>}
+    <h3>{product.name}</h3>{product.price !== null && Number.isFinite(product.price) && product.currency && /^[A-Z]{3}$/.test(product.currency) && <p>{new Intl.NumberFormat("es-MX", { style: "currency", currency: product.currency }).format(product.price)}</p>}
+    <span className="mp-related-action">Ver producto →</span>
+  </a>;
+}
 
 function modalKeyboard(event: KeyboardEvent<HTMLDialogElement>) {
   if (event.key !== "Tab") return;
@@ -15,16 +29,22 @@ function modalKeyboard(event: KeyboardEvent<HTMLDialogElement>) {
   if (event.shiftKey && event.currentTarget.ownerDocument.activeElement === first) { event.preventDefault(); last.focus(); }
   else if (!event.shiftKey && event.currentTarget.ownerDocument.activeElement === last) { event.preventDefault(); first.focus(); }
 }
-export function ProductDetail({ product: p, config = defaultProduct(), mediaBase, initialVariant = "", initialColor = "", preview = false }: { product: PublicProduct; config?: ProductConfig; mediaBase: string; initialVariant?: string; initialColor?: string; preview?: boolean }) {
-  const [selection, setSelection] = useState(() => initialProductSelection(p, initialVariant, initialColor));
+export function ProductDetail({ product: p, config = defaultProduct(), mediaBase, initialVariant = "", initialColor = "", preview = false, resolveMedia }: { product: PublicProduct; config?: ProductConfig; mediaBase: string; initialVariant?: string; initialColor?: string; preview?: boolean; resolveMedia?: (path: string) => string }) {
+  const [storedSelection, setSelection] = useState(() => initialProductSelection(p, initialVariant, initialColor));
+  const selection = reconcileProductSelection(p, storedSelection);
   const [photoIndex, setPhoto] = useState(0), [quantity, setQuantity] = useState(1), [busy, setBusy] = useState(false), [message, setMessage] = useState(""), [count, setCount] = useState(0);
   const quantityId = useId();
   const guide = useRef<HTMLDialogElement>(null), zoom = useRef<HTMLDialogElement>(null), pending = useRef(false);
   const color = p.content.colors.find(c => c.id === selection.colorId);
-  const variants = p.variants.filter(v => !color || color.variantIds.includes(v.id));
+  const variants = variantsForColor(p, selection.colorId);
   const variant = variants.find(v => v.id === selection.variantId);
+  const sizes = [...new Set(variants.map(variantSize))];
+  const sized = sizes.some(Boolean);
+  const selectedSize = variant ? variantSize(variant) : selection.size;
+  const optionsForSize = sized ? selectedSize === null ? [] : variants.filter(v => variantSize(v) === selectedSize) : variants;
   const [failedPhotos, setFailedPhotos] = useState<string[]>([]);
-  const images = productImages(color ? webPhotos(p.content, color.id) : [], p.generalImage, failedPhotos);
+  const source = (path: string) => resolveMedia ? resolveMedia(path) : mediaUrl(mediaBase, path);
+  const images = productImages((color ? webPhotos(p.content, color.id) : []).filter(f=>Boolean(source(f.path))), p.generalImage && source(p.generalImage) ? p.generalImage : null, failedPhotos);
   const photos = images.kind === "color" ? images.photos : [];
   const generalImage = images.kind === "general" ? images.photos[0].path : null;
   const photo = photos[photoIndex] ?? photos[0] ?? (generalImage ? { path: generalImage, alt: `Imagen general de ${p.name}` } : null);
@@ -53,26 +73,30 @@ export function ProductDetail({ product: p, config = defaultProduct(), mediaBase
   };
   const buy = <button className="mp-buy" disabled={!canBuy} onClick={add}>{busy ? "Validando…" : variant?.available === null ? "Disponibilidad por confirmar" : variant && !variant.available ? "Agotado" : config.buyText} <span aria-hidden="true">→</span></button>;
   const g = p.content.guide, hasGuide = !!(g.content || g.imagePath || g.rows.length);
-  const image = (path: string, alt: string) => <img src={mediaUrl(mediaBase, path)} alt={alt} />;
+  const image = (path: string, alt: string) => <img src={source(path)} alt={alt} />;
+  const canonical = (path: string) => { try { const url=source(path); return url ? new URL(url, "https://preview.invalid").href : ""; } catch { return ""; } };
+  const ownImages = new Set([p.generalImage, ...p.content.colors.flatMap(c => c.photos.map(f => f.path))].filter((path):path is string => Boolean(path)).map(canonical).filter(Boolean));
+  const related = (p.content.relatedIds ?? []).flatMap(id => id === p.id ? [] : p.related.filter(r => r.id === id));
   const blocks: Record<ProductConfig["blocks"][number]["kind"], ReactNode> = {
     heading: <><small className="mp-eyebrow">LA COLECCIÓN</small><h1>{p.name}</h1></>,
     price: <div className="mp-price" aria-live="polite">{price}</div>,
     selection: <>
-      {p.content.colors.some(c => c.name) && <fieldset><legend>Color{color ? ` · ${color.name}` : ""}</legend><div className="mp-colors">{p.content.colors.map(c => <button key={c.id} aria-label={`Color ${c.name}`} aria-pressed={c.id === color?.id} title={c.hex || c.swatchPath ? c.name : `${c.name}: tono sin configurar`} onClick={() => select({ colorId: c.id, variantId: c.id === selection.colorId ? selection.variantId : "" })} style={{ backgroundColor: c.hex || undefined }}>{c.swatchPath ? image(c.swatchPath, "") : !c.hex ? <span>?</span> : null}</button>)}</div></fieldset>}
-      <fieldset><legend>Talla / opciones</legend><div className="mp-options">{variants.map(v => <button key={v.id} aria-pressed={v.id === variant?.id} onClick={() => select({ ...selection, variantId: v.id })}>{Object.entries(v.options).filter(([k]) => !["color", "colour"].includes(k.toLowerCase())).map(([, v]) => v).join(" · ") || v.name}{v.available !== true && <small>{v.available === null ? "Por confirmar" : "Agotado"}</small>}</button>)}</div></fieldset>
-      <p className="mp-muted" aria-live="polite">{!variant ? "Selecciona una talla o variante para continuar." : variant.available === null ? "Disponibilidad por confirmar" : variant.available ? "Disponible al consultar" : "Esta variante está agotada"}</p>
+      {p.content.colors.some(c => c.name) && <fieldset><legend>Color{color ? ` · ${color.name}` : ""}</legend><div className="mp-colors">{p.content.colors.map(c => <button key={c.id} className={!c.hex&&!c.swatchPath ? "mp-color-text" : undefined} aria-label={`Color ${c.name}`} aria-pressed={c.id === color?.id} title={c.hex || c.swatchPath ? c.name : `${c.name}: tono sin configurar`} onClick={() => select(productSelectionForColor(p, c.id, c.id === selection.colorId ? selection.variantId : ""))} style={c.hex ? { backgroundColor: c.hex } : undefined}>{c.swatchPath ? image(c.swatchPath, "") : !c.hex ? <span>{c.name}</span> : null}</button>)}</div></fieldset>}
+      {variants.length === 1 ? <div className="mp-single-variant"><strong>{variantSize(variants[0]) ? "Talla" : "Opción"}</strong><p>{variantSize(variants[0]) || variantOtherOptions(variants[0]) || variants[0].name}</p>{variantSize(variants[0]) && variantOtherOptions(variants[0]) && <p>{variantOtherOptions(variants[0])}</p>}</div> : sized ? <fieldset><legend>Talla</legend><div className="mp-options">{sizes.map(size => { const group=variants.filter(v => variantSize(v) === size); const status=group.every(v=>v.available===false)?"Agotado":group.every(v=>v.available!==true)?"Por confirmar":""; return <button key={JSON.stringify(size)} type="button" aria-pressed={selectedSize === size} onClick={() => select({ ...selection, size, variantId: group.length === 1 ? group[0].id : "" })}>{size || "Sin talla especificada"}{status && <small>{status}</small>}</button>; })}</div></fieldset> : null}
+      {variants.length > 1 && optionsForSize.length > 1 && <fieldset><legend>{sized ? "Más opciones" : "Opciones"}</legend><div className="mp-options">{optionsForSize.map((v,i) => { const label=variantOtherOptions(v) || v.name || `Opción ${i + 1}`; const duplicates=optionsForSize.filter(other => (variantOtherOptions(other) || other.name) === (variantOtherOptions(v) || v.name)).length>1; return <button key={v.id} type="button" aria-pressed={v.id === variant?.id} onClick={() => select({ ...selection, variantId: v.id, size: variantSize(v) })}>{label}{duplicates ? ` · Opción ${i + 1}` : ""}{v.available !== true && <small>{v.available === null ? "Por confirmar" : "Agotado"}</small>}</button>; })}</div></fieldset>}
+      <p className="mp-muted" aria-live="polite">{!variants.length ? "No hay variantes disponibles para este color." : !variant ? "Selecciona una talla o variante para continuar." : variant.available === null ? "Disponibilidad por confirmar" : variant.available ? "Disponible al consultar" : "Esta variante está agotada"}</p>
     </>,
     guide: hasGuide ? <button className="mp-link" onClick={() => guide.current?.showModal()}>{config.guideText} ↗</button> : null,
     benefits: p.content.benefits.some(b => b.enabled && b.title) ? <div className="mp-benefits">{p.content.benefits.filter(b => b.enabled && b.title).map(b => <div key={b.id}><span aria-hidden="true">{({ spark: "✧", layers: "▱", heart: "♡", feather: "❧", shield: "◇", ruler: "↔" })[b.icon]}</span><strong>{b.title}</strong><small>{b.description}</small></div>)}</div> : null,
     buy: <><div className="mp-quantity"><label htmlFor={quantityId}>Cantidad</label><div className="mp-quantity-control"><button type="button" className="mp-quantity-adjust" aria-label="Disminuir cantidad" disabled={busy || quantity <= 1} onClick={() => changeQuantity(-1)}>−</button><input id={quantityId} aria-label="Cantidad" type="number" min="1" max="99" step="1" value={quantity} disabled={busy} onChange={e => setQuantity(Number(e.target.value))} /><button type="button" className="mp-quantity-adjust" aria-label="Aumentar cantidad" disabled={busy || quantity >= 99} onClick={() => changeQuantity(1)}>+</button></div></div>{buy}<small className="mp-muted">Tu bolsa no reserva existencias. Se volverán a comprobar antes de una compra.</small></>,
     details: <>{p.content.details.filter(d => d.enabled && d.title && d.content).map(d => <details key={d.id} open={d.open || undefined}><summary>{d.title}</summary><p className="mp-prose">{d.content}</p></details>)}</>,
     wholesale: p.content.wholesale.enabled && p.content.wholesale.content ? <aside className="mp-wholesale"><h2>{p.content.wholesale.title}</h2><p className="mp-prose">{p.content.wholesale.content}</p></aside> : null,
-    related: p.related.length ? <section className="mp-related"><h2>{config.relatedText}</h2><div>{p.related.map(r => <a key={r.id} href={productHref(r.id)}>{r.image ? image(r.image, r.name) : <span className="mp-no-photo">Sin fotografía</span>}<h3>{r.name}</h3>{r.price !== null && r.currency && <p>{new Intl.NumberFormat("es-MX", { style: "currency", currency: r.currency }).format(r.price)}</p>}</a>)}</div></section> : null,
+    related: related.length ? <section className="mp-related"><h2>{config.relatedText}</h2><div>{related.map(r => <RelatedProductCard key={r.id} product={r} source={source} excluded={ownImages} />)}</div></section> : null,
   };
   return <article className="mp-product" style={{ "--mp-gap": config.gap + "px", "--mp-fit": config.fit } as CSSProperties}>
     <div className="mp-top"><nav aria-label="Ruta del producto"><Link href="/">Inicio</Link> / <a href="/catalogo">Catálogo</a></nav><a href="/bolsa" aria-label={`Bolsa: ${count} unidades`}>Mi bolsa · {count}</a></div>
     <div className="mp-layout"><section className="mp-gallery" aria-label="Fotografías del producto">
-      <div className="mp-stage" key={color?.id ?? "none"}>{photo ? <><img src={mediaUrl(mediaBase, photo.path)} alt={photo.alt || p.name} onError={() => { setFailedPhotos(previous => [...previous, photo.path]); setPhoto(0); }} /><button className="mp-zoom" aria-label="Ampliar fotografía" onClick={() => zoom.current?.showModal()}>＋</button></> : <div className="mp-no-photo">Fotografía no disponible para este color</div>}</div>
+      <div className={"mp-stage" + (photo ? " mp-stage-has-photo" : "") + (photo && config.fit === "contain" ? " mp-stage-contained" : "")} key={color?.id ?? "none"}>{photo ? <><img src={source(photo.path)} alt={photo.alt || p.name} onError={() => { setFailedPhotos(previous => [...previous, photo.path]); setPhoto(0); }} /><button className="mp-zoom" aria-label="Ampliar fotografía" onClick={() => zoom.current?.showModal()}>＋</button></> : <div className="mp-no-photo">Fotografía no disponible para este color</div>}</div>
       {generalImage && <p className="mp-general-image-notice">{generalImageNotice}</p>}
       {photos.length > 1 && <><div className="mp-gallery-nav"><button aria-label="Foto anterior" onClick={() => setPhoto((photoIndex + photos.length - 1) % photos.length)}>←</button><span>{photoIndex + 1} / {photos.length}</span><button aria-label="Foto siguiente" onClick={() => setPhoto((photoIndex + 1) % photos.length)}>→</button></div><div className={"mp-thumbs " + (config.gallery === "grid" ? "mp-grid" : "")}>{photos.map((f, i) => <button key={f.path} aria-label={`Ver foto ${i + 1}`} aria-pressed={i === photoIndex} onClick={() => setPhoto(i)}>{image(f.path, f.alt)}</button>)}</div></>}
     </section><div className="mp-info">{config.blocks.filter(b => b.enabled).map(b => blocks[b.kind] ? <section className={"mp-block mp-block-" + b.kind} key={b.kind}>{blocks[b.kind]}</section> : null)}

@@ -5,7 +5,8 @@ import { assertWebAdministrator } from "@/lib/pos/product-web";
 import { getPosMode } from "@/lib/pos/staff-server";
 import { readOnlineStoreService } from "@/lib/workspace/online-store-access";
 import { appearanceCatalogPreview, catalogPreviewOptions } from "@/lib/pos/appearance-catalog-preview";
-import { addGeneralImages } from "@/lib/pos/storefront-general-images";
+import { addGeneralImages, addProductGeneralImages } from "@/lib/pos/storefront-general-images";
+import type { PublicProduct } from "../../../../../../packages/own-storefront/product-contract";
 import { detectStorefrontVideo, isOwnedStorefrontVideo, MAX_STOREFRONT_VIDEO_BYTES } from "../../../../../../packages/own-storefront/video-contract";
 import { catalogDestination, emptyAppearance, parseAppearance } from "../../../../../../packages/own-storefront/contract";
 export const dynamic = "force-dynamic";
@@ -68,7 +69,10 @@ export async function GET(request: Request) {
       if (result.error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar el producto.");
       if (!result.data) return ok({ preview: result.data });
       try {
-        const [product] = await addImages([result.data.product as { id: string }]);
+        const product = await addProductGeneralImages(result.data.product as PublicProduct, c.brand.slug,
+          ids => c.admin.rpc("brand_storefront_general_images_v1", { p_brand_slug: c.brand.slug, p_ids: ids, p_media_base: getMediaBase() }),
+          productId => c.admin.rpc("brand_storefront_product_m5", { p_brand_slug: c.brand.slug, p_product: productId }),
+          () => c.admin.rpc("brand_storefront_related_order_v1", { p_brand_slug: c.brand.slug, p_product: id }));
         return ok({ preview: { ...result.data, product } });
       } catch { throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudo cargar el producto."); }
     }

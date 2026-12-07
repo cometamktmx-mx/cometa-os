@@ -41,7 +41,7 @@ const routeMocks = {
   '@/lib/pos/access': { requirePosOperationalAccess: async ({brandSlug}) => {
     if (!authorized) throw new PosApiError(401, 'AUTH_REQUIRED', 'Inicia sesión.');
     if (brandSlug !== 'fixture') throw new PosApiError(403, 'BRAND_DENIED', 'Marca no autorizada.');
-    return {brand:{slug:'fixture'},admin:{storage:{from:()=>({getPublicUrl:()=>({data:{publicUrl:'https://fixture.supabase.co/storage/v1/object/public/pos-products/'}})})},rpc:async (name,params)=>{rpcCalls.push({name,params});return name==='brand_storefront_general_images_v1'?{data:[],error:null}:{data:await fetchPage(params.p_query.page,params.p_query.sort),error:null};}}};
+    return {brand:{slug:'fixture'},admin:{storage:{from:()=>({getPublicUrl:()=>({data:{publicUrl:'https://fixture.supabase.co/storage/v1/object/public/pos-products/'}})})},rpc:async (name,params)=>{rpcCalls.push({name,params});if(name==='brand_storefront_general_images_v1')return {data:params.p_ids.includes(productId(999))?[{id:productId(2),path:`fixture/web/${productId(2)}/${productId(55)}.jpg`}]:[],error:null};if(name==='brand_storefront_related_order_v1')return {data:[productId(2),productId(1)],error:null};if(name==='brand_storefront_product_m5')return {data:{product:params.p_product===productId(999)?{id:productId(999),related:[{id:productId(1),name:'Primera',image:null,price:30},{id:productId(2),name:'Segunda',image:null,price:75}]}:{id:params.p_product,content:{colors:params.p_product===productId(1)?[{photos:[{path:`fixture/web/${productId(1)}/${productId(55)}.jpg`}]}]:[{photos:[]}]}}},error:null};return {data:await fetchPage(params.p_query.page,params.p_query.sort),error:null};}}};
   } },
   '@/lib/pos/mutation-access': {},
   '@/lib/pos/server': { getBrandSlugFromUrl: request => new URL(request.url).searchParams.get('brandSlug'), PosApiError,
@@ -71,4 +71,11 @@ rpcCalls=[];response=await routeModule.exports.GET(request('&sort=price_desc&sor
 authorized=false;response=await routeModule.exports.GET(request('&sort=name&perPage=12'));assert.equal(response.status,401);assert.equal(rpcCalls.length,0);
 authorized=true;administrator=false;response=await routeModule.exports.GET(request('&sort=name&perPage=12'));assert.equal(response.status,403);assert.equal(rpcCalls.length,0);
 administrator=true;response=await routeModule.exports.GET(new Request('https://admin.example.test/api/pos/online-store/appearance?brandSlug=other&preview=catalog&sort=name&perPage=12'));assert.equal(response.status,403);assert.equal(rpcCalls.length,0);
+rpcCalls=[];response=await routeModule.exports.GET(new Request(`https://admin.example.test/api/pos/online-store/appearance?brandSlug=fixture&preview=product&product=${productId(999)}`));
+assert.equal(response.status,200);const item=(await response.json()).preview.product;
+assert.deepEqual(item.related.map(card=>card.id),[productId(2),productId(1)]);
+assert.deepEqual(item.content.relatedIds,[productId(2),productId(1)]);
+assert.equal(item.related[0].generalImage,`fixture/web/${productId(2)}/${productId(55)}.jpg`);
+assert.equal(item.related[0].price,75);assert.equal(item.related[1].image,`fixture/web/${productId(1)}/${productId(55)}.jpg`);assert.equal(item.related[1].generalImage,null);
+assert.deepEqual(Array.from(rpcCalls.find(x=>x.name==='brand_storefront_general_images_v1').params.p_ids),[productId(999),productId(2),productId(1)]);
 console.log('PASS bounded catalog draft preview: paging, consistent data, no-store, validation, authentication and brand isolation.');

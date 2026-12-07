@@ -99,6 +99,9 @@
 .atelier-store .mp-product .mp-no-photo { background: var(--movement-surface); border-radius: 0; }
 .atelier-store .mp-product .mp-stage > img { object-fit: var(--mp-fit, cover); }
 .atelier-store .mp-product .mp-stage > .mp-no-photo { color: var(--movement-muted); }
+.atelier-store .mp-product .mp-stage.mp-stage-contained { aspect-ratio: auto; }
+.atelier-store .mp-product .mp-stage.mp-stage-contained > img { display: block; width: 100%; height: auto; }
+.atelier-store .mp-product .mp-general-image-notice { max-width: 48ch; margin: 8px 0 0; color: var(--movement-muted); font-size: 12px; line-height: 1.4; }
 .atelier-store .mp-product .mp-thumbs button { flex: 0 0 calc(50% - 5px); height: auto; aspect-ratio: 7 / 4; }
 .atelier-store .mp-product .mp-info { gap: var(--mp-gap, 20px); }
 .atelier-store .mp-product .mp-block-heading { border-left: 4px solid var(--movement-accent); padding-left: 18px; }
@@ -117,6 +120,7 @@
 .atelier-store .mp-product .mp-price { color: var(--movement-ink); font-size: 24px; font-weight: 700; }
 .atelier-store .mp-product legend { font-size: 12px; font-weight: 700; letter-spacing: .07em; }
 .atelier-store .mp-product .mp-colors button { width: 44px; height: 44px; min-height: 44px; border-color: var(--movement-paper); }
+.atelier-store .mp-product .mp-colors button.mp-color-text { width: auto; height: auto; min-height: 44px; max-width: 100%; padding: 9px 13px; border: 1px solid var(--movement-line); border-radius: 3px; background: transparent; color: var(--movement-ink); line-height: 1.25; overflow-wrap: anywhere; }
 .atelier-store .mp-product .mp-colors button[aria-pressed=true] { outline-color: var(--movement-accent); }
 .atelier-store .mp-product .mp-options button { min-width: 48px; min-height: 44px; border: 1px solid var(--movement-line); border-radius: 2px; color: var(--movement-ink); }
 .atelier-store .mp-product .mp-options button[aria-pressed=true] { background: var(--movement-ink); border-color: var(--movement-ink); color: white; }
@@ -142,9 +146,24 @@
 .atelier-store .mp-product .mp-buy > span { display: none; }
 .atelier-store .mp-product .mp-buy:disabled { opacity: .55; cursor: not-allowed; }
 .atelier-store .mp-product .mp-muted { color: var(--movement-muted); opacity: 1; }
+.atelier-store .mp-product .mp-single-variant { margin: 0; font-size: 13px; line-height: 1.4; }
+.atelier-store .mp-product .mp-benefits { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; padding: 12px; }
+.atelier-store .mp-product .mp-benefits div { gap: 3px; overflow-wrap: anywhere; }
+.atelier-store .mp-product .mp-benefits span { font-size: 19px; line-height: 1; }
+.atelier-store .mp-product .mp-benefits small { line-height: 1.4; }
+.atelier-store .mp-product .mp-wholesale { padding: 16px; }
+.atelier-store .mp-product .mp-wholesale h2 { margin: 0 0 6px; }
+.atelier-store .mp-product .mp-wholesale .mp-prose { margin: 0; }
 .atelier-store .mp-product details { border-color: var(--movement-line); }
 .atelier-store .mp-product .mp-related h2,
 .atelier-store .mp-product .mp-modal h2 { color: var(--movement-ink); font-family: var(--movement-display); font-weight: 400; letter-spacing: .01em; text-transform: uppercase; }
+.atelier-store .mp-product .mp-related > div { grid-template-columns: 1fr; gap: 10px; }
+.atelier-store .mp-product .mp-related a { display: grid; grid-template-columns: minmax(80px, 28%) minmax(0, 1fr); gap: 4px 14px; align-items: center; background: var(--movement-surface); padding: 10px; }
+.atelier-store .mp-product .mp-related img, .atelier-store .mp-product .mp-related .mp-no-photo { grid-row: 1 / span 4; width: 100%; min-height: 80px; aspect-ratio: 4 / 5; object-fit: cover; }
+.atelier-store .mp-product .mp-related h3, .atelier-store .mp-product .mp-related p { margin: 0; }
+.atelier-store .mp-product .mp-related h3 { font-weight: 700; overflow-wrap: anywhere; }
+.atelier-store .mp-product .mp-related small { color: var(--movement-muted); font-size: 11px; }
+.atelier-store .mp-product .mp-related .mp-related-action { text-decoration: underline; text-underline-offset: 3px; }
 .atelier-store .mp-product .mp-sticky { background: var(--movement-paper); border-top: 1px solid var(--movement-line); }
 .atelier-store .mp-product .mp-modal { background: var(--movement-paper); color: var(--movement-ink); }
 

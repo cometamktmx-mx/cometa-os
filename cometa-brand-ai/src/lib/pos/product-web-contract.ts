@@ -12,7 +12,8 @@ export type WebContent = {
   wholesale: { enabled: boolean; title: string; content: string };
 };
 export type WebVariant = { id: string; name: string; attributes: Record<string, unknown>; price: number; available: number; active: boolean };
-export type WebCatalog = { id: string; name: string; brandName: string; currency: string | null; variants: WebVariant[]; generalImageUrl?: string | null };
+export type WebRelated = { id: string; name: string; card?: import("../../../packages/own-storefront/contract").ProductCard };
+export type WebCatalog = { id: string; name: string; brandName: string; currency: string | null; variants: WebVariant[]; generalImageUrl?: string | null; mediaBase?: string; publicAvailability?: Record<string, boolean | null>; publicCurrency?: string | null; productConfig?: import("../../../packages/own-storefront/product-contract").ProductConfig; previewError?: string };
 export type WebRecord = { revision: number; draft: WebContent; published: WebContent | null; publishedRevision: number | null };
 /** Only display a POS image belonging to this brand in this Supabase bucket. */
 export function generalProductImageUrl(value: unknown, brandSlug: string, bucketPublicUrl: string): string | null {

@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+const id='11111111-1111-4111-8111-111111111111', related='22222222-2222-4222-8222-222222222222';
+const doc={colors:[],benefits:[],details:[],guide:{},wholesale:{},relatedIds:[related]};
+class PosApiError extends Error {constructor(status,code,message){super(message);this.status=status;this.code=code;}}
+let failure='';
+const deps={'server-only':{},'./server':{PosApiError},'./staff-server':{getPosMode:async()=>'RETAIL'},'./product-channels':{readProductChannels:async()=>({})},'./product-web-contract':{generalProductImageUrl:()=>null,parseWebContent:x=>x,webMediaPaths:()=>[]},'./storefront-general-images':{resolveRelatedInitialColorImages:async xs=>xs,addGeneralImages:async xs=>xs.map(x=>({...x,generalImage:null})),ownedGeneralImagePath:x=>x},'../../../packages/own-storefront/contract':{parseAppearance:()=>{if(failure==='appearance')throw Error('bad');return {product:{}}}}};
+const mod={exports:{}};const src=ts.transpileModule(fs.readFileSync('src/lib/pos/product-web.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+vm.runInNewContext(src,{module:mod,exports:mod.exports,URL,require:n=>{if(n in deps)return deps[n];throw Error(n);}});
+const responses={pos_products:[{data:{id,name:'Prenda',image_url:null},error:null},{data:[{id:related,name:'Complemento'}],error:null}],pos_product_web_content:[{data:{revision:3,draft:doc,published:doc,published_revision:3},error:null}],pos_product_variants:[{data:[],error:null}],pos_locations:[{data:[],error:null}]};
+const makeContext=()=>{const calls={};return {user:{isAdmin:true},brand:{id,slug:'fixture',name:'Marca'},admin:{from(table){let result=responses[table][calls[table]??0];calls[table]=(calls[table]??0)+1;const q={select(){return q},eq(){return q},in(){return q},order(){return q},maybeSingle:async()=>result,then(resolve){return Promise.resolve(result).then(resolve)}};return q;},storage:{from:()=>({getPublicUrl:()=>({data:{publicUrl:'https://example.test/media/'}})})},async rpc(name){if(name==='brand_storefront_product_m5')return failure==='m5'?{data:null,error:{}}:failure==='unpublished'?{data:null,error:null}:{data:{appearance:{},product:{variants:[],currency:'MXN'}},error:null};if(name==='brand_storefront_home_m3')return failure==='related'?{data:null,error:{}}:{data:{appearance:{}},error:null};if(name==='brand_storefront_cards_m3')return {data:[],error:null};throw Error(name);}}};};
+for(const type of ['m5','appearance','related']){failure=type;const out=await mod.exports.readProductWeb(makeContext(),id);assert.ok(out.catalog.previewError,type);assert.equal(out.web.revision,3);assert.equal(out.web.draft,doc);assert.equal(out.related[0].id,related);assert.equal(out.related[0].card,undefined);}
+failure='unpublished';const unpublished=await mod.exports.readProductWeb(makeContext(),id);assert.equal(unpublished.catalog.previewError,undefined);assert.deepEqual(Object.keys(unpublished.catalog.publicAvailability),[]);assert.equal(unpublished.catalog.publicCurrency,null);assert.equal(unpublished.web.draft,doc);
+failure='';const healthy=await mod.exports.readProductWeb(makeContext(),id);assert.equal(healthy.catalog.previewError,undefined);assert.equal(healthy.web.draft,doc);
+console.log('PASS fallos de proyección: documento editable intacto, error explícito y recuperación al reintentar.');
