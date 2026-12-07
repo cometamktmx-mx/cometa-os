@@ -73,6 +73,7 @@ const editorRoutes = [
   ['/api/pos/online-store/appearance', 'GET'], ['/api/pos/online-store/appearance', 'PATCH'], ['/api/pos/online-store/appearance', 'POST'],
   ['/api/pos/products', 'GET'], ['/api/pos/categories', 'GET'], ['/api/pos/product-config', 'GET'],
   [`/api/pos/products/${product}/web`, 'GET'], [`/api/pos/products/${product}/web`, 'PATCH'],
+  [`/api/pos/products/${product}/channels`, 'GET'], [`/api/pos/products/${product}/channels`, 'PATCH'],
   ['/api/pos/product-images', 'POST'], ['/api/pos/storefront-videos', 'POST'],
 ];
 for (const [path, method] of editorRoutes) {
@@ -94,7 +95,12 @@ for (const [path, method] of [
   ['/api/pos/categories?brandSlug=magenta-preview', 'PATCH'],
   ['/api/pos/product-config?brandSlug=magenta-preview', 'PATCH'],
   [`/api/pos/products/${product}/web?brandSlug=magenta-preview`, 'POST'],
-  [`/api/pos/products/${product}/channels?brandSlug=magenta-preview`, 'PATCH'],
+  [`/api/pos/products/${product}/channels?brandSlug=magenta-preview`, 'HEAD'],
+  [`/api/pos/products/${product}/channels?brandSlug=magenta-preview`, 'POST'],
+  [`/api/pos/products/${product}/channels?brandSlug=magenta-preview`, 'DELETE'],
+  ['/api/pos/products/not-a-uuid/channels?brandSlug=magenta-preview', 'GET'],
+  ['/api/pos/products/11111111-1111-4111-8111-11111111111x/channels?brandSlug=magenta-preview', 'PATCH'],
+  [`/api/pos/products/${product}/channels/extra?brandSlug=magenta-preview`, 'GET'],
   ['/api/pos/products/not-a-uuid/web?brandSlug=magenta-preview', 'PATCH'],
   [`/api/pos/products/${product}/web/extra?brandSlug=magenta-preview`, 'PATCH'],
 ]) assert.equal((await proxy.proxy(request(path, method))).status, 503, `${method} ${path}`);

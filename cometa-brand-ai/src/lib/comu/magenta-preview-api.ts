@@ -23,6 +23,7 @@ export function isAllowedMagentaPreviewApi(pathname: string, method: string, que
   if (path === "/api/pos/online-store/appearance") return exactBrand && (read || method === "POST" || method === "PATCH");
   if (path === "/api/pos/categories" || path === "/api/pos/product-config" || path === "/api/pos/products") return exactBrand && read;
   if (/^\/api\/pos\/products\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/web$/i.test(path)) return exactBrand && (read || method === "PATCH");
+  if (/^\/api\/pos\/products\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/channels$/i.test(path)) return exactBrand && (method === "GET" || method === "PATCH");
   if (path === "/api/pos/product-images") return exactBrand && method === "POST" && query.getAll("purpose").length === 1 && query.get("purpose") === "web";
   if (path === "/api/pos/storefront-videos") return exactBrand && method === "POST";
   if (method === "GET" || method === "HEAD") return readPaths.has(path);
