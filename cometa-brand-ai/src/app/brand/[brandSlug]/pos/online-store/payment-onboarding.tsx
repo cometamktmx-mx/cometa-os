@@ -2,7 +2,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {countryCodes,countryName} from '../../../../../../packages/own-storefront/settings-presentation';
 
-export type PaymentState={mode:'test'|'live';connected:boolean;active:boolean;chargesEnabled:boolean|null;payoutsEnabled:boolean|null;detailsSubmitted:boolean|null;configurationReady:boolean;onboardingSupported:boolean;activationSupported:boolean};
+export type PaymentState={mode:'test'|'live';connected:boolean;active:boolean;chargesEnabled:boolean|null;payoutsEnabled:boolean|null;detailsSubmitted:boolean|null;configurationReady:boolean;onboardingSupported:boolean;activationSupported:boolean;onboardingIsolated?:boolean};
 export function PaymentOnboarding({brandSlug,brandName,dirty,onStatus}:{brandSlug:string;brandName?:string;dirty:boolean;onStatus?:(state:PaymentState)=>void}){
  const [state,setState]=useState<PaymentState|null>(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[country,setCountry]=useState(''),[notice,setNotice]=useState('');
  const returning=useRef(false),locked=useRef(false);
@@ -11,7 +11,7 @@ export function PaymentOnboarding({brandSlug,brandName,dirty,onStatus}:{brandSlu
   const response=await fetch(endpoint,{method:body?'POST':'GET',cache:'no-store',headers:body?{'Content-Type':'application/json'}:undefined,body:body?JSON.stringify(body):undefined});
   const data=await response.json();if(!response.ok)throw Error(typeof data.error==='string'?data.error:data.error?.message??'No se pudo consultar Stripe. Vuelve a intentarlo.');return data;
  },[endpoint]);
- const refresh=useCallback(async(sync=false)=>{const current:PaymentState=await request();if(sync&&current.connected&&current.onboardingSupported)await request({action:'sync'});const latest:PaymentState=sync&&current.connected&&current.onboardingSupported?await request():current;setState(latest);onStatus?.(latest);return latest;},[request,onStatus]);
+ const refresh=useCallback(async(sync=false)=>{const current:PaymentState=await request();const shouldSync=current.connected&&current.onboardingSupported&&(sync||!current.onboardingIsolated);if(shouldSync)await request({action:'sync'});const latest:PaymentState=shouldSync?await request():current;setState(latest);onStatus?.(latest);return latest;},[request,onStatus]);
  const onboard=useCallback(async()=>{
   const link=await request({action:'onboard'});const url=new URL(link.url);
   if(url.protocol!=='https:'||url.hostname!=='connect.stripe.com'||url.username||url.password)throw Error('Stripe no devolvió un enlace válido. Vuelve a intentarlo.');
@@ -32,14 +32,15 @@ export function PaymentOnboarding({brandSlug,brandName,dirty,onStatus}:{brandSlu
   const marker=new URL(window.location.href).searchParams.get('connect');
   if(returning.current)return;returning.current=true;locked.current=true;
   void (async()=>{setBusy(true);setError('');try{
-   await refresh();if(disposed)return;
-   // A return or expired link never triggers a Stripe mutation on page load.
+   const latest=await refresh();if(disposed)return;
+   // A held brand needs an explicit click; other brands retain their existing flow.
    if(marker==='refresh'||marker==='return'){const url=new URL(window.location.href);url.searchParams.delete('connect');window.history.replaceState(null,'',url.pathname+url.search+url.hash);}
-   if(marker==='refresh')setNotice('El enlace venció. Pulsa Completar configuración para generar uno nuevo.');
-   else if(marker==='return')setNotice('Regresaste de Stripe. Pulsa Consultar estado para sincronizar las capacidades. Volver no activa cobros.');
+   if(marker==='refresh'&&latest.onboardingSupported&&!latest.onboardingIsolated){setNotice('El enlace venció. Generando un nuevo acceso a Stripe…');await onboard();}
+   else if(marker==='refresh')setNotice('El enlace venció. Pulsa Completar configuración para generar uno nuevo.');
+   else if(marker==='return')setNotice(latest.onboardingIsolated?'Regresaste de Stripe. Pulsa Consultar estado para sincronizar las capacidades. Volver no activa cobros.':'Estado actualizado. Volver de Stripe no activa cobros ni confirma un pago.');
   }catch(e){if(!disposed)setError(e instanceof Error?e.message:'No se pudo consultar Stripe.');}finally{if(!disposed){setBusy(false);locked.current=false;}}})();
   return()=>{disposed=true;returning.current=false;};
- },[refresh]);
+ },[refresh,onboard]);
  const button='rounded-lg border border-[var(--pos-line-subtle)] px-4 py-2 text-sm disabled:opacity-50';
  return <div className="space-y-3 rounded-xl border border-[var(--pos-line-subtle)] p-4" aria-busy={busy}>
   <h3 className="font-semibold">Cuenta receptora de la marca</h3>

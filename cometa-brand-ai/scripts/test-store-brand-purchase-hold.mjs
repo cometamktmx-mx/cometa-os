@@ -12,8 +12,9 @@ function load(file,deps,env={},extras={}) {
  return module.exports;
 }
 class ApiError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
-const env={VERCEL_ENV:'production',STOREFRONT_PAYMENTS_MODE:'live',STOREFRONT_LIVE_ENABLED:'true',STOREFRONT_PURCHASE_BLOCKED_BRANDS:'fixture',STOREFRONT_STRIPE_LIVE_SECRET_KEY:'sk_live_synthetic',STOREFRONT_ADMIN_ORIGIN:'https://admin.example.test'};
+const env={VERCEL_ENV:'production',STOREFRONT_PAYMENTS_MODE:'live',STOREFRONT_LIVE_ENABLED:'true',STOREFRONT_PURCHASE_BLOCKED_BRANDS:'fixture',STOREFRONT_LIVE_ONBOARDING_ENABLED:'true',STOREFRONT_LIVE_ONBOARDING_BRANDS:'fixture',STOREFRONT_LIVE_ONBOARDING_SECRET_KEY:'sk_live_synthetic_dedicated',STOREFRONT_ADMIN_ORIGIN:'https://admin.example.test'};
 const runtime=load('packages/own-storefront/stripe-runtime.ts',{},env);
+assert.throws(()=>runtime.storeStripeRuntime(env),/STORE_PAYMENT_KEY_MODE_MISMATCH/); // Dedicated onboarding key is not a checkout or webhook key.
 assert.equal(runtime.storePurchasesBlocked('fixture',env),true);
 assert.equal(runtime.storePurchasesBlocked('other',env),false);
 assert.equal(runtime.storePurchasesBlocked('fixture',{...env,STOREFRONT_PURCHASE_BLOCKED_BRANDS:undefined}),false);
@@ -26,6 +27,7 @@ const rows=new Map(),providerRequests=new Map();let creates=0,createCalls=0,link
 const account={id:'acct_fixture',metadata:{store_brand_id:'brand',store_mode:'live'},charges_enabled:true,payouts_enabled:true,details_submitted:true};
 const otherAccount={...account,id:'acct_other',metadata:{store_brand_id:'other-brand',store_mode:'live'}};
 class StripeMock{
+ constructor(key){assert.ok(['sk_live_synthetic_dedicated','sk_live_synthetic_other'].includes(key));}
  accounts={create:async(_payload,options)=>{createCalls++;assert.equal(options.idempotencyKey,'store-account:stable-request');if(!providerRequests.has(options.idempotencyKey)){providerRequests.set(options.idempotencyKey,account);creates++;}return providerRequests.get(options.idempotencyKey);},retrieve:async id=>{assert.ok([account.id,otherAccount.id].includes(id));return id===account.id?account:otherAccount;}};
  accountLinks={create:async payload=>{links++;assert.ok([account.id,otherAccount.id].includes(payload.account));return {url:'https://connect.stripe.com/synthetic',expires_at:123};}};
 }
@@ -50,27 +52,37 @@ const route=load('src/app/api/pos/online-store/payments/route.ts',{
 },env);
 const post=(action,brand='fixture')=>route.POST(new Request('https://admin.example.test/api?brandSlug='+brand,{method:'POST',body:JSON.stringify(action)}));
 let state=await store.storePaymentState(context);assert.equal(state.onboardingSupported,true);assert.equal(state.activationSupported,false);assert.equal(state.configurationReady,false);
+const safeStatus=await route.GET(new Request('https://admin.example.test/api?brandSlug=fixture'));assert.equal(safeStatus.status,200);const statusBody=await safeStatus.json();assert.equal(statusBody.onboardingIsolated,true);assert.equal(statusBody.onboardingSupported,true);assert.equal(JSON.stringify(statusBody).includes('sk_live_'),false);
 identity='anonymous';assert.equal((await post({action:'create',country:'MX'})).status,401);identity='forbidden';assert.equal((await post({action:'create',country:'MX'})).status,403);identity='authorized';
 for(const action of [{action:'create',country:'MX'},{action:'onboard'},{action:'sync'}])assert.equal((await post(action,'other')).status,503);
 assert.equal(createCalls,0);assert.equal(links,0);assert.equal(syncs,0);
 env.STOREFRONT_PURCHASE_BLOCKED_BRANDS='fixture,*';
 for(const action of [{action:'create',country:'MX'},{action:'onboard'},{action:'sync'}])assert.equal((await post(action)).status,503);
 assert.equal(createCalls,0);assert.equal(links,0);assert.equal(syncs,0);
-delete env.STOREFRONT_PURCHASE_BLOCKED_BRANDS;assert.equal(store.requireStoreOnboardingRuntime('other').mode,'live'); // Preserve legacy direct-API behavior when hold is not configured.
+env.STOREFRONT_PURCHASE_BLOCKED_BRANDS='fixture';
+for(const invalid of [{STOREFRONT_LIVE_ONBOARDING_BRANDS:'fixture,*'},{STOREFRONT_LIVE_ONBOARDING_BRANDS:'fixture,fixture'},{STOREFRONT_LIVE_ONBOARDING_BRANDS:'other'},{STOREFRONT_LIVE_ONBOARDING_ENABLED:'false'},{STOREFRONT_LIVE_ONBOARDING_SECRET_KEY:undefined},{STOREFRONT_LIVE_ONBOARDING_SECRET_KEY:'sk_test_synthetic'},{STOREFRONT_LIVE_ONBOARDING_SECRET_KEY:'rk_live_synthetic'},{VERCEL_ENV:'preview'},{STOREFRONT_LIVE_ENABLED:'false'}]){
+ const before={...env};Object.assign(env,invalid);for(const action of [{action:'create',country:'MX'},{action:'onboard'},{action:'sync'}])assert.equal((await post(action)).status,503);Object.assign(env,before);
+}
+assert.equal(createCalls,0);assert.equal(links,0);assert.equal(syncs,0);
+env.STOREFRONT_STRIPE_LIVE_SECRET_KEY='sk_live_synthetic_other';const savedDedicated=env.STOREFRONT_LIVE_ONBOARDING_SECRET_KEY;delete env.STOREFRONT_LIVE_ONBOARDING_SECRET_KEY;
+assert.equal((await post({action:'create',country:'MX'})).status,503);assert.equal(createCalls,0);assert.equal(links,0);assert.equal(syncs,0);env.STOREFRONT_LIVE_ONBOARDING_SECRET_KEY=savedDedicated;delete env.STOREFRONT_STRIPE_LIVE_SECRET_KEY;
+env.STOREFRONT_STRIPE_LIVE_SECRET_KEY='sk_live_synthetic_other';delete env.STOREFRONT_PURCHASE_BLOCKED_BRANDS;assert.equal(store.requireStoreOnboardingRuntime('other').key,'sk_live_synthetic_other'); // Existing shared runtime remains unchanged when hold is absent.
+env.STOREFRONT_PURCHASE_BLOCKED_BRANDS='fixture';assert.equal(store.requireStoreOnboardingRuntime('other').key,'sk_live_synthetic_other'); // Dedicated key is never selected for another brand.
+delete env.STOREFRONT_STRIPE_LIVE_SECRET_KEY;
 env.STOREFRONT_PURCHASE_BLOCKED_BRANDS='fixture';
 assert.equal((await post({action:'create',country:'MX'})).status,503);assert.equal(rows.get('brand').stripe_account_id,null);
 assert.equal((await post({action:'create',country:'MX'})).status,200);assert.equal((await post({action:'create',country:'MX'})).status,200);assert.equal(createCalls,2);assert.equal(creates,1);assert.equal(rows.get('brand').active,false);
 assert.equal((await post({action:'onboard'})).status,200);assert.equal((await post({action:'onboard'})).status,200);assert.equal(links,2);
 const syncBefore=syncs;assert.equal((await post({action:'activate'})).status,409);assert.equal(syncs,syncBefore);assert.equal(activations,0);
 rows.get('brand').active=true;state=await store.storePaymentState(context);assert.equal(state.ready,false);assert.equal(state.activationSupported,false); // Independent of active=false.
-env.STOREFRONT_STRIPE_LIVE_CONNECT_WEBHOOK_SECRET='whsec_synthetic';
+env.STOREFRONT_STRIPE_LIVE_SECRET_KEY='sk_live_synthetic_other';env.STOREFRONT_STRIPE_LIVE_CONNECT_WEBHOOK_SECRET='whsec_synthetic';
 rows.set('other-brand',{brand_id:'other-brand',mode:'live',country:'MX',stripe_account_id:'acct_other',active:false});
 state=await store.storePaymentState(other);assert.equal(state.activationSupported,true);assert.equal(state.onboardingSupported,true);
 for(const action of [{action:'create',country:'MX'},{action:'onboard'},{action:'sync'}])assert.equal((await post(action,'other')).status,200); // Valid webhook preserves other brands' existing workflow.
 assert.equal((await post({action:'activate'},'other')).status,200);assert.equal(activations,1); // Other tenant retains existing activation behavior.
 
 env.STOREFRONT_BRAND_SLUG='fixture';
-const availability=load('apps/magenta-storefront/lib/payment-availability.ts',{'./checkout-server':{checkoutStore:()=>({db}),stripePayments:()=>new StripeMock(),storeStripeRuntime:()=>runtime.storeStripeRuntime(env)},'../../../packages/own-storefront/stripe-runtime':runtime},env);
+const availability=load('apps/magenta-storefront/lib/payment-availability.ts',{'./checkout-server':{checkoutStore:()=>({db}),stripePayments:()=>new StripeMock('sk_live_synthetic_other'),storeStripeRuntime:()=>runtime.storeStripeRuntime(env)},'../../../packages/own-storefront/stripe-runtime':runtime},env);
 assert.equal((await availability.paymentAvailability('brand')).ready,false); // Still blocked even with an active, capable account.
 env.STOREFRONT_BRAND_SLUG='other';rows.get('other-brand').active=true;
 assert.equal((await availability.paymentAvailability('other-brand')).ready,true);

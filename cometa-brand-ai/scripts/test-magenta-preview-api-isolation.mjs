@@ -120,6 +120,7 @@ for (const [name, invalid] of [
   ['STOREFRONT_PAYMENTS_MODE', 'live'], ['STOREFRONT_LIVE_ENABLED', 'true'],
   ['STOREFRONT_STRIPE_TEST_SECRET_KEY', 'sk_live_fixture'], ['OPENAI_API_KEY', 'real-credential'],
   ['WHATSAPP_ACCESS_TOKEN', undefined], ['STRIPE_SECRET_KEY', 'sk_live_fixture'], ['SUPABASE_SERVICE_ROLE', 'other-credential'],
+  ['STOREFRONT_LIVE_ONBOARDING_SECRET_KEY', 'sk_live_fixture'],
 ]) {
   const old = env[name]; env[name] = invalid;
   for (const [path, method] of [['/api/pos/bootstrap', 'GET'], ['/api/pos/staff', 'POST']]) {

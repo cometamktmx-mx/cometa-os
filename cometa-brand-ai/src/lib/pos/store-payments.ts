@@ -18,12 +18,19 @@ export function requireStoreOnboardingOrigin():URL{
  return origin;
 }
 
-// Administrative onboarding is separate from permission to accept payments.
-// Only production with an explicit opt-in may use a live key while the store's
-// live-release gate is closed. Never use this runtime in checkout or webhooks.
+// The dedicated key is only for onboarding an explicitly held brand. It is
+// never used by checkout, activation or webhook processing.
 export function storeOnboardingRuntime(brandSlug:string,env:Record<string,string|undefined>=process.env):ReturnType<typeof storeStripeRuntime>{
- const liveCredentials=[env.STOREFRONT_STRIPE_LIVE_SECRET_KEY,env.STOREFRONT_STRIPE_LIVE_WEBHOOK_SECRET,env.STOREFRONT_STRIPE_LIVE_CONNECT_WEBHOOK_SECRET];
+ const liveCredentials=[env.STOREFRONT_STRIPE_LIVE_SECRET_KEY,env.STOREFRONT_STRIPE_LIVE_WEBHOOK_SECRET,env.STOREFRONT_STRIPE_LIVE_CONNECT_WEBHOOK_SECRET,env.STOREFRONT_LIVE_ONBOARDING_SECRET_KEY];
  if(env.VERCEL_ENV==='preview'&&liveCredentials.some(value=>value&&value!=='PREVIEW_DISABLED'))throw Error('STORE_LIVE_ONBOARDING_NOT_APPROVED');
+ if(env.STOREFRONT_PAYMENTS_MODE==='live'&&storePurchasesBlocked(brandSlug,env)){
+  const brands=(env.STOREFRONT_LIVE_ONBOARDING_BRANDS??'').split(',').map(value=>value.trim());
+  const validSlug=(value:string)=>value.length<=80&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value);
+  if(!storeExplicitPurchaseHold(brandSlug,env)||env.VERCEL_ENV!=='production'||env.STOREFRONT_LIVE_ENABLED!=='true'||env.STOREFRONT_LIVE_ONBOARDING_ENABLED!=='true'||brands.length>32||brands.some(value=>!validSlug(value))||new Set(brands).size!==brands.length||!brands.includes(brandSlug))throw Error('STORE_LIVE_ONBOARDING_NOT_APPROVED');
+  const key=env.STOREFRONT_LIVE_ONBOARDING_SECRET_KEY;
+  if(!key||!/^sk_live_\S+$/.test(key))throw Error('STORE_PAYMENT_KEY_MODE_MISMATCH');
+  return {mode:'live',live:true,key,webhook:undefined,connectWebhook:undefined};
+ }
  if(env.STOREFRONT_PAYMENTS_MODE==='live'&&env.STOREFRONT_LIVE_ENABLED!=='true'){
   if(env.VERCEL_ENV!=='production'||env.STOREFRONT_LIVE_ONBOARDING_ENABLED!=='true')throw Error('STORE_LIVE_ONBOARDING_NOT_APPROVED');
   const brands=(env.STOREFRONT_LIVE_ONBOARDING_BRANDS??'').split(',').map(value=>value.trim());
@@ -43,12 +50,7 @@ export function requireStoreStripeRuntime(){
 }
 export function requireStoreOnboardingRuntime(brandSlug:string){
  try{
-  const runtime=storeOnboardingRuntime(brandSlug);
-  const onboardingOnly=runtime.mode==='live'&&process.env.STOREFRONT_LIVE_ENABLED!=='true';
-  // Preserve the legacy API when the optional hold is absent. When it is
-  // configured, adding a shared key must not enable an unrelated tenant.
-  if(process.env.STOREFRONT_PURCHASE_BLOCKED_BRANDS!==undefined&&!hasStoreConnectWebhook(runtime.connectWebhook)&&!onboardingOnly&&!storeExplicitPurchaseHold(brandSlug))throw Error('STORE_LIVE_ONBOARDING_NOT_APPROVED');
-  return runtime;
+  return storeOnboardingRuntime(brandSlug);
  }catch(error){
   if(error instanceof Error&&configurationErrors.has(error.message))throw new PosApiError(503,'POS_WEB_CONFIGURATION_REQUIRED','Falta completar la configuración de pagos de este entorno. Contacta al administrador técnico.');
   throw error;

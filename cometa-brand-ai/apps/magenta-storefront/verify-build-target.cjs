@@ -6,6 +6,7 @@ if (process.env.VERCEL_ENV !== undefined || process.env.VERCEL === '1') {
       process.env.STOREFRONT_STRIPE_LIVE_SECRET_KEY,
       process.env.STOREFRONT_STRIPE_LIVE_WEBHOOK_SECRET,
       process.env.STOREFRONT_STRIPE_LIVE_CONNECT_WEBHOOK_SECRET,
+      process.env.STOREFRONT_LIVE_ONBOARDING_SECRET_KEY,
     ];
     if (process.env.STOREFRONT_SUPABASE_URL !== 'https://ephmrsjnpkcgddulvckj.supabase.co' ||
         process.env.STOREFRONT_BRAND_SLUG !== 'magenta-preview' ||
