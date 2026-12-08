@@ -1,3 +1,5 @@
+import {storeExplicitPurchaseHold} from "../../../packages/own-storefront/stripe-runtime";
+
 // This preview is for the online-store review only. Keep every other API
 // closed by default so inherited production integrations cannot be invoked.
 const readPaths = new Set([
@@ -13,13 +15,71 @@ const readPaths = new Set([
   "/api/pos/devices",
 ]);
 
-export function isAllowedMagentaPreviewApi(pathname: string, method: string, query: URLSearchParams): boolean {
+function strictUtcSeconds(value: string | undefined): number | null {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value)) return null;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) && new Date(timestamp).toISOString().replace(".000Z", "Z") === value ? timestamp : null;
+}
+
+function previewPaymentActivationWindow(env: Record<string, string | undefined>): boolean {
+  const from = strictUtcSeconds(env.STOREFRONT_PREVIEW_TEST_ACTIVATION_FROM);
+  const until = strictUtcSeconds(env.STOREFRONT_PREVIEW_TEST_ACTIVATION_UNTIL);
+  const now = Date.now();
+  return env.STOREFRONT_PREVIEW_TEST_ACTIVATION_ENABLED === "true" && from !== null && until !== null
+    && from <= now && now < until && until > from && until - from <= 30 * 60 * 1000;
+}
+
+function previewPaymentRestoreScope(env: Record<string, string | undefined>): boolean {
+  return env.VERCEL_ENV === "preview" && env.VERCEL_PROJECT_ID === "prj_ecEVtItINKExbKMjTCfterMj1tJy"
+    && env.VERCEL_GIT_COMMIT_REF === "fix/magenta-launch-preview" && isMagentaPreviewRuntimeConfigured(env)
+    && storeExplicitPurchaseHold("magenta-preview", env);
+}
+
+export function isAllowedMagentaPreviewTestActivationBody(value: unknown, env: Record<string, string | undefined> = process.env): boolean {
+  if (!previewPaymentRestoreScope(env) || !previewPaymentActivationWindow(env) || !value || typeof value !== "object" || Array.isArray(value)) return false;
+  const body = value as Record<string, unknown>;
+  return Object.keys(body).length === 1 && body.action === "activate";
+}
+
+export function isAllowedMagentaPreviewTestRestoreBody(value: unknown, env: Record<string, string | undefined> = process.env): boolean {
+  if (!previewPaymentRestoreScope(env) || !value || typeof value !== "object" || Array.isArray(value)) return false;
+  const body = value as Record<string, unknown>;
+  return Object.keys(body).length === 1 && body.action === "restore";
+}
+
+const previewOrderId = (env: Record<string, string | undefined>): string | null => {
+  const id = env.MAGENTA_PREVIEW_TEST_ORDER_ID;
+  const at = strictUtcSeconds(env.MAGENTA_PREVIEW_TEST_ORDER_ACTIONS_EXPIRES_AT), now = Date.now();
+  if (at === null || at <= now || at - now > 24 * 60 * 60 * 1000) return null;
+  return env.MAGENTA_PREVIEW_TEST_ORDER_ACTIONS_ENABLED === "true" && typeof id === "string"
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id.toLowerCase() : null;
+};
+
+// Applies only after the proxy has checked Preview runtime, exact tenant and
+// origin. The fixed ID is provisioned externally for one synthetic order.
+export function isAllowedMagentaPreviewTestOrderBody(value: unknown, env: Record<string, string | undefined> = process.env): boolean {
+  const id = previewOrderId(env);
+  if (!id || !value || typeof value !== "object" || Array.isArray(value)) return false;
+  const b = value as Record<string, unknown>;
+  return Object.keys(b).length === 3 && Object.keys(b).every(k => ["action", "order", "revision"].includes(k))
+    && typeof b.order === "string" && b.order.toLowerCase() === id
+    && typeof b.action === "string" && ["PREPARE", "READY", "CANCEL"].includes(b.action)
+    && Number.isSafeInteger(b.revision) && Number(b.revision) >= 0 && Number(b.revision) < 2147483647;
+}
+
+export function isAllowedMagentaPreviewApi(pathname: string, method: string, query: URLSearchParams, env: Record<string, string | undefined> = process.env): boolean {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   // New editor permissions are bound to one unambiguous query tenant. The
   // handlers still independently authenticate, authorize and validate writes.
   const exactBrand = query.getAll("brandSlug").length === 1 && query.get("brandSlug") === "magenta-preview"
     && !query.has("slug") && !query.has("brand_slug");
   const read = method === "GET" || method === "HEAD";
+  if (path === "/api/pos/online-store/operations" && method === "POST") {
+    return exactBrand && [...query].length === 1 && previewOrderId(env) !== null;
+  }
+  if (path === "/api/pos/online-store/payments" && method === "POST") {
+    return exactBrand && [...query].length === 1 && previewPaymentRestoreScope(env);
+  }
   // Logout only affects the current authenticated user's terminal session.
   // The proxy additionally requires a same-origin request for this mutation.
   if (path === "/api/pos/session") return method === "DELETE" && [...query].length === 0;

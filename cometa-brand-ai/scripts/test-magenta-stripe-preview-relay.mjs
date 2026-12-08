@@ -33,13 +33,23 @@ for(const item of [
  {data:event,options:{signature:'t=1,v1='+ '0'.repeat(64)},status:400},
  {data:{...event,livemode:true},options:{},status:400},
  {data:{...event,account:'acct_Other'},options:{},status:200},
- {data:{...event,data:{object:{object:'checkout.session',metadata:{store_brand_id:'other'}}}},options:{},status:200},
- {data:{...event,type:'refund.created',data:{object:{object:'not-refund'}}},options:{},status:400},
+ {data:{...event,data:{object:{object:'checkout.session',metadata:{store_brand_id:'other'}}}},options:{},status:503},
+ {data:{...event,data:{object:{object:'checkout.session'}}},options:{},status:503},
+ {data:{...event,type:'refund.created',data:{object:{object:'not-refund'}}},options:{},status:503},
  {data:event,options:{transport:async()=>new Response(null,{status:302})},status:503},
+ {data:event,options:{transport:async()=>new Response(null,{status:503})},status:503},
  {data:event,options:{transport:async()=>{throw Error('fixture network')}},status:503},
 ]){forwarded=[];r=await call(item.data,item.options);assert.equal(r.status,item.status);assert.equal(forwarded.length,0);assert.equal(await r.text(),'');}
-forwarded=[];r=await call({...event,type:'refund.created',data:{object:{object:'refund'}}});assert.equal(r.status,204);assert.equal(forwarded.length,1);
+for(const type of ['checkout.session.completed','checkout.session.async_payment_succeeded','checkout.session.async_payment_failed','checkout.session.expired']){
+ forwarded=[];r=await call({...event,type});assert.equal(r.status,204);assert.equal(forwarded.length,1);
+ for(const object of [{object:'checkout.session'},{object:'checkout.session',metadata:{store_brand_id:'other'}},{object:'other'}]){forwarded=[];r=await call({...event,type,data:{object}});assert.equal(r.status,503);assert.equal(forwarded.length,0);assert.equal(await r.text(),'');}
+}
+for(const type of ['refund.created','refund.updated','refund.failed']){
+ forwarded=[];r=await call({...event,type,data:{object:{object:'refund'}}});assert.equal(r.status,204);assert.equal(forwarded.length,1);
+ forwarded=[];r=await call({...event,type,data:{object:{object:'other'}}});assert.equal(r.status,503);assert.equal(forwarded.length,0);
+}
 forwarded=[];r=await call({...event,type:'account.updated',data:{object:{object:'account',id:'acct_Fixture',metadata:{store_brand_id:brand,store_mode:'test'}}}});assert.equal(r.status,204);assert.equal(forwarded.length,1);
-forwarded=[];r=await call({...event,type:'account.updated',data:{object:{object:'account',id:'acct_Fixture',metadata:{store_brand_id:brand,store_mode:'live'}}}});assert.equal(r.status,200);assert.equal(forwarded.length,0);
+for(const object of [{object:'account',id:'acct_Fixture',metadata:{store_brand_id:brand,store_mode:'live'}},{object:'account',id:'acct_Fixture'},{object:'account',id:'acct_other',metadata:{store_brand_id:brand,store_mode:'test'}},{object:'other'}]){forwarded=[];r=await call({...event,type:'account.updated',data:{object}});assert.equal(r.status,503);assert.equal(forwarded.length,0);assert.equal(await r.text(),'');}
+forwarded=[];r=await call({...event,type:'some.unsubscribed.event'});assert.equal(r.status,200);assert.equal(forwarded.length,0);
 forwarded=[];r=await call('x'.repeat(1_000_001));assert.equal(r.status,400);assert.equal(forwarded.length,0);
 console.log('PASS temporary Stripe TEST relay: SDK-signed raw bytes, mode/account/brand, expiry, tampering, retry and refund; network and credentials simulated.');

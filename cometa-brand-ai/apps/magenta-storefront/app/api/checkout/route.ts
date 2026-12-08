@@ -7,11 +7,22 @@ import { storePurchasesBlocked } from "../../../../../packages/own-storefront/st
 import { carrierIntegrationEnabled,carrierQuoteRequired } from "../../../lib/carrier-quote-guard";
 import { confirmedCheckoutEnabled } from "../../../lib/confirmed-checkout";
 import { paymentAvailability } from "../../../lib/payment-availability";
+import { summarizeRefunds, unknownRefundSummary, type RefundSummary } from "../../../../../packages/own-storefront/refund-summary";
+import { refundSummaryEnabled } from "../../../../../packages/own-storefront/refund-summary-server";
 import { checkoutOrigin, checkoutStore, ownedOrder, ownerHash, continueOrder, operationQuote, safeOrder, shippingRequestHash } from "../../../lib/checkout-server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const cookieName = "store_checkout_owner";
 const reply = (data: unknown, status = 200) => Response.json(data, { status, headers: { "Cache-Control": "private, no-store" } });
+async function orderRefundSummary(order:{id:string;brand_id:string;owner_hash:string;total_cents:number;currency:string}):Promise<RefundSummary>{
+  try {
+    // The order was already scoped to this browser owner; keep that scope on
+    // the separate financial lookup and never return refund identifiers.
+    const r=await checkoutStore().db.from('store_orders').select('finance_refunds_v1')
+      .eq('id',order.id).eq('brand_id',order.brand_id).eq('owner_hash',order.owner_hash).maybeSingle();
+    return r.error||!r.data?unknownRefundSummary():summarizeRefunds(r.data.finance_refunds_v1,order.total_cents,order.currency);
+  } catch { return unknownRefundSummary(); }
+}
 export async function GET(request: Request) {
   try {
     const token = (await cookies()).get(cookieName)?.value;
@@ -25,7 +36,8 @@ export async function GET(request: Request) {
     const order = await ownedOrder(ownerHash(token), id ?? undefined);
     const items=order?await checkoutStore().db.from('store_order_items').select('quantity,unit_cents,snapshot').eq('order_id',order.id):null;
     if(items?.error)throw Error('STORE_ORDER_UNAVAILABLE');
-    return reply({ order: order ? {...safeOrder(order),items:items?.data??[]} : null, event: order ? purchaseEvent(order) : null });
+    const refundSummary=order&&refundSummaryEnabled(checkoutStore().slug,'storefront')?await orderRefundSummary(order):undefined;
+    return reply({ order: order ? {...safeOrder(order),items:items?.data??[],...(refundSummary?{refundSummary}:{})} : null, event: order ? purchaseEvent(order) : null });
   } catch { return reply({ error: "No se pudo recuperar el pedido." }, 503); }
 }
 export async function POST(request: Request) {

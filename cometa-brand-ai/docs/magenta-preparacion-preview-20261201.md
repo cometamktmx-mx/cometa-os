@@ -301,3 +301,21 @@ Verificación local posterior: TypeScript y 17 pruebas dirigidas pasaron, inclui
 En escritorio se observaron la portada, el catálogo y las fichas P111 y P111D de la tienda que servía el commit `591634b`. El catálogo mostraba dos productos reales y dos sintéticos; los dos reales figuraban a $75. P111D presentaba imagen general, 16 círculos de color neutrales y talla S seleccionada automáticamente. P111 presentaba imagen general, nueve colores, tallas m/s/xs y tres relacionados: uno con imagen general y dos sin imagen. Al cambiar de cielo a mandarina cambió el nombre seleccionado, se reinició la talla y se conservó la imagen general.
 
 La administración abrió el POS de pruebas hasta la pantalla de selección de operador y PIN. La revisión móvil de la tienda y el acceso autenticado al POS permanecen pendientes; esta observación no acredita compra, pago ni inventario.
+
+## Publicación técnica Preview b62643f
+
+El PR #16 avanzó sin force a `b62643f1891a7f25ffa95e4a5f337f7ebe10a1a4`, abierto y en borrador. La tienda automática quedó READY/Preview en `dpl_AEnba71mSpdbFpJTS3etfdJ2DLzZ`; la administración se desplegó manualmente y quedó READY/Preview en `dpl_DVZoG6RExUvc7fBQJ3K98jdNbYrp`. Vercel identifica la misma rama y commit en ambos alias estables. Dos consultas sin sesión devolvieron 302; esto comprueba la protección, no el funcionamiento autenticado.
+
+El indicador `STOREFRONT_ONLINE_FINANCE_BRANDS` se configuró exclusivamente en Preview, limitado a esta rama y a `magenta-preview`; una segunda compilación administrativa incorporó esa configuración. El guard de despliegue automático administrativo no se alteró. El panel no se ha observado con operador autorizado. Las rutas de cotización confirmada y precio de fábrica permanecen apagadas; sus dependencias y pruebas integrales siguen pendientes. Sin merge, producción ni cobros LIVE.
+
+Durante una revisión visual, Chrome restauró accidentalmente un panel de DevTools que mostró valores de sesión al automatizador. No se copiaron ni se reprodujeron; se recomendó cerrar y renovar la sesión de Preview al finalizar. La revisión móvil sigue pendiente.
+
+## Continuación autorizada: RLS en tres tablas nuevas y TEST
+
+El usuario autorizó expresamente RLS solo en `pos_retail_rules`, `pos_factory_prices` y `pos_customer_factory_benefits`, exclusivamente en `ephmrsjnpkcgddulvckj`, y una compra con Stripe TEST y su webhook, sin operaciones LIVE. Se confirmó de nuevo el destino por DNS y dirección de servidor. La migración de dependencias POS se aplicó con ledger `20261208135137`; las tres tablas nuevas tienen RLS, sin políticas, y acceso SELECT solo de `service_role`. Las huellas de datos y seguridad existentes coincidieron antes y después.
+
+Las candidatas de cotización confirmada (`20261208140024`), límite de consultas y proyección de precio (`20261208140253`) se aplicaron con los indicadores apagados. El DDL del límite se confirmó, pero su inserción de ledger chocó con la versión del mismo segundo; el cuerpo, índice y permisos instalados se compararon con el archivo y un SQL sin DDL registró la reconciliación `20261208140239`. No repetir el DDL. Se mantienen las rutas de Preview fuera de la secuencia productiva, con los archivos ya aplicados sin editar.
+
+Los ensayos transaccionales remotos verificaron 49/50/51 piezas, pickup y snapshots, rechazo de la ruta antigua cuando se activa el guard, repetición, aislamiento y conservación de RLS/políticas. Terminaron en rollback; no quedó regla o marca sintética y ambas banderas siguen desactivadas. La compra Stripe TEST, el webhook real, el reembolso, la revisión móvil y la sesión autenticada renovada aún están pendientes. Se preparó un relay firmado de vida limitada y su limpieza; no se desplegó ni configuró secretos. La cuenta TEST figura vinculada, pero su estado actual en Stripe no está acreditado.
+
+La rama avanzó sin force a `cfcf5d0d151a7cdade729470bca011954557642d` para aislar las migraciones de Preview y permitir el cierre de sesión de terminal con control de origen. La confirmación de despliegues y de la sesión renovada se documentará por separado. No se modificó producción, no se creó un cargo y el PR permanece en borrador.

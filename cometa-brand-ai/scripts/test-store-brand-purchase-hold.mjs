@@ -43,7 +43,7 @@ const context={brand:{id:'brand',slug:'fixture'},user:{userId:'actor'},admin:db}
 const other={...context,brand:{id:'other-brand',slug:'other'}};
 const access=async args=>{if(identity!=='authorized')throw new ApiError(identity==='anonymous'?401:403,'DENIED','Denied');return args.brandSlug==='fixture'?context:other;};
 const preview={isMagentaLaunchPreview:()=>false};
-const store=load('src/lib/pos/store-payments.ts',{'server-only':{},stripe:StripeMock,'./server':{PosApiError:ApiError},'../comu/magenta-preview-isolation':preview,'../../../packages/own-storefront/stripe-runtime':runtime},env);
+const store=load('src/lib/pos/store-payments.ts',{'server-only':{},stripe:StripeMock,'./server':{PosApiError:ApiError},'../comu/magenta-preview-isolation':preview,'../comu/magenta-preview-api':{isMagentaPreviewRuntimeConfigured:()=>false},'../../../packages/own-storefront/stripe-runtime':runtime},env);
 const route=load('src/app/api/pos/online-store/payments/route.ts',{
  stripe:StripeMock,'@/lib/pos/mutation-access':{requirePosMutationAccess:access},'@/lib/pos/access':{requirePosOperationalAccess:access},
  '@/lib/pos/product-web':{assertWebAdministrator:()=>{}},'@/lib/pos/staff-server':{getPosMode:async()=>'RETAIL',requireRetailPermission:async()=>{}},
@@ -94,7 +94,7 @@ const cookieJar={get:()=>({value:'a'.repeat(64)}),set:()=>{}};
 const checkout=load('apps/magenta-storefront/app/api/checkout/route.ts',{
  'next/headers':{cookies:async()=>cookieJar},'node:crypto':{randomBytes:()=>{throw Error('Unexpected random');}},'node:util':{isDeepStrictEqual:()=>true},
  '../../../../../packages/own-storefront/checkout-contract':{checkoutLines:v=>v,checkoutContact:v=>v,purchaseEvent:()=>null},
- '../../../../../packages/own-storefront/product-contract':{uuidPattern:/^[0-9a-f-]{36}$/},'../../../../../packages/own-storefront/stripe-runtime':runtime,'../../../lib/carrier-quote-guard':{carrierQuoteRequired:()=>false,carrierIntegrationEnabled:()=>false},'../../../lib/confirmed-checkout':{confirmedCheckoutEnabled:async()=>false},'../../../lib/payment-availability':{paymentAvailability:async()=>({ready:true,message:''})},'../../../lib/checkout-server':server
+ '../../../../../packages/own-storefront/product-contract':{uuidPattern:/^[0-9a-f-]{36}$/},'../../../../../packages/own-storefront/stripe-runtime':runtime,'../../../lib/carrier-quote-guard':{carrierQuoteRequired:()=>false,carrierIntegrationEnabled:()=>false},'../../../lib/confirmed-checkout':{confirmedCheckoutEnabled:async()=>false},'../../../lib/payment-availability':{paymentAvailability:async()=>({ready:true,message:''})},'../../../../../packages/own-storefront/refund-summary':{summarizeRefunds:()=>({state:'unknown'}),unknownRefundSummary:()=>({state:'unknown'})},'../../../../../packages/own-storefront/refund-summary-server':{refundSummaryEnabled:()=>false},'../../../lib/checkout-server':server
 },env);
 const purchase=(action,method='STRIPE')=>checkout.POST(new Request('https://store.example.test/api/checkout',{method:'POST',headers:{origin:'https://store.example.test'},body:JSON.stringify({action,method,lines:[],contact:{},attempt,order:orderId})}));
 assert.equal((await purchase('pay')).status,409);assert.equal(created,0);assert.equal(quoteCalls,0);

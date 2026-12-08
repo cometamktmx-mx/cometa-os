@@ -27,7 +27,8 @@ function load(path, dependencies = {}) {
   return exports;
 }
 const isolation = load('src/lib/comu/magenta-preview-isolation.ts');
-const boundary = load('src/lib/comu/magenta-preview-api.ts');
+const runtime = load('packages/own-storefront/stripe-runtime.ts');
+const boundary = load('src/lib/comu/magenta-preview-api.ts', {'../../../packages/own-storefront/stripe-runtime':runtime});
 class PosApiError extends Error {}
 const proxy = load('src/proxy.ts', {
   'next/server': { NextResponse: { json: (body, init) => ({ body, status: init.status }), next: () => ({ next: true }), redirect: url => ({ destination: String(url) }) } },

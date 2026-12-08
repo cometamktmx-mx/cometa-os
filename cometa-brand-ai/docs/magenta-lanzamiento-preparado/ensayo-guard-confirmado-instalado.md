@@ -1,0 +1,7 @@
+# Ensayo del guard de pedido confirmado instalado
+
+En `ephmrsjnpkcgddulvckj`, después de instalar las candidatas y antes de habilitar la marca, se ejecutó `supabase/tests/store_confirmed_guard_installed_preview_rollback.sql` en `BEGIN`/`ROLLBACK`. La prueba usa P111 y existencias ya ficticias de Preview, una regla temporal, un contacto ficticio y una marca completamente sintética; no consulta Stripe ni Skydropx.
+
+Con `confirmed_checkout_required=true` para Magenta, nuevos intentos directos mediante M6 y M7 llegaron al trigger y fueron rechazados con `STORE_CONFIRMED_CHECKOUT_REQUIRED`, sin crear pedido. Un pedido M7 anterior al opt-in pudo recuperarse por las ramas de repetición M6 y M7. La ruta confirmada sí creó un pedido sintético. Para una segunda marca opt-out se insertó un pedido de prueba bajo su propia marca, sucursal y cotización, y se verificó que el trigger lo aceptó y que M6 y M7 recuperaron ese pedido. **Esto no certifica la creación completa de una venta de otra marca desde su catálogo.**
+
+Las doce huellas de reglas, ajustes, inventario, cotizaciones, pedidos, líneas, efectos, movimientos, marcas, sucursales, RLS/ACL y políticas fueron idénticas antes y después del rollback. Ambas banderas de Magenta quedaron en `false`, no quedó ninguna marca sintética y no había regla de fábrica persistente al concluir. No se realizó pago ni webhook ni se cambiaron datos de producción.

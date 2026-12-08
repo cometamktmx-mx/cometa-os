@@ -36,7 +36,7 @@ const context={brand:{id:'brand',slug:'fixture'},user:{userId:'actor'},admin:db}
 const otherContext={...context,brand:{id:'other-brand',slug:'foreign'}};
 const access=async args=>{if(identity!=='allowed')throw new ApiError(identity==='unauthenticated'?401:403,'DENIED','Denied');if(args.brandSlug==='fixture')return context;if(args.brandSlug==='foreign')return otherContext;throw new ApiError(403,'DENIED','Wrong brand');};
 const previewIsolation=load('src/lib/comu/magenta-preview-isolation.ts',{},env);
-const store=load('src/lib/pos/store-payments.ts',{'server-only':{},stripe:StripeMock,'./server':{PosApiError:ApiError},'../comu/magenta-preview-isolation':previewIsolation,'../../../packages/own-storefront/stripe-runtime':runtime},env);
+const store=load('src/lib/pos/store-payments.ts',{'server-only':{},stripe:StripeMock,'./server':{PosApiError:ApiError},'../comu/magenta-preview-isolation':previewIsolation,'../comu/magenta-preview-api':{isMagentaPreviewRuntimeConfigured:()=>false},'../../../packages/own-storefront/stripe-runtime':runtime},env);
 const deps={
   stripe:StripeMock,'@/lib/pos/mutation-access':{requirePosMutationAccess:async args=>{assert.equal(args.operation,'settings.manage');return access(args);}},
   '@/lib/pos/access':{requirePosOperationalAccess:access},'@/lib/pos/product-web':{assertWebAdministrator:()=>{if(adminDenied)throw new ApiError(403,'DENIED','Admin required');}},

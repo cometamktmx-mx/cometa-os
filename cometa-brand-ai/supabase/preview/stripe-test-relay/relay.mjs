@@ -51,11 +51,13 @@ export async function relay(req,env,transport=fetch,now=Date.now()){
   if(event.account!==settings.account)return response(200);
   const object=event.data?.object;
   if(SESSION_EVENTS.has(event.type)){
-   if(object?.object!=='checkout.session'||object.metadata?.store_brand_id!==settings.brand)return response(200);
+   // The account is ours: missing or inconsistent metadata must remain
+   // retryable, not silently acknowledge a potentially relevant payment.
+   if(object?.object!=='checkout.session'||object.metadata?.store_brand_id!==settings.brand)return response(503);
   }else if(REFUND_EVENTS.has(event.type)){
-   if(object?.object!=='refund')return response(400);
+   if(object?.object!=='refund')return response(503);
   }else if(event.type==='account.updated'){
-   if(object?.object!=='account'||object.id!==settings.account||object.metadata?.store_brand_id!==settings.brand||object.metadata?.store_mode!=='test')return response(200);
+   if(object?.object!=='account'||object.id!==settings.account||object.metadata?.store_brand_id!==settings.brand||object.metadata?.store_mode!=='test')return response(503);
   }else return response(200);
   const forwarded=await transport(TARGET,{method:'POST',headers:{'content-type':'application/json','stripe-signature':signature,'x-vercel-protection-bypass':settings.bypass},body:raw,redirect:'manual',signal:AbortSignal.timeout(8000)});
   return response(forwarded.ok?204:503);

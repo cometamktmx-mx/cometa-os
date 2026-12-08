@@ -9,8 +9,10 @@ El diff, destino y ensayo transaccional se revisaron antes de la aplicación.
 Los indicadores de checkout confirmado permanecen desactivados. Tras aplicar,
 las huellas de datos anteriores y de políticas, permisos y RLS existentes
 coincidieron; las funciones nuevas solo son ejecutables por `service_role`.
-El rechazo directo de M6/M7 legado con opt-in aún requiere ensayo remoto antes
-de activar la ruta para una compra.
+El rechazo directo de M6/M7 legado con opt-in también pasó en un ensayo remoto
+con rollback, sin bloquear la recuperación de pedidos anteriores ni el camino
+de una marca sintética no optada. Detalles en
+`ensayo-guard-confirmado-instalado.md`.
 
 ## Finalidad y dependencias
 
@@ -110,8 +112,8 @@ En esa prueba local los productos y la proyección pública eran stubs. Luego,
 el ensayo remoto con rollback `supabase/tests/store_pos_confirmed_v1_preview_rollback.sql`
 usó la proyección M5 real de Preview y verificó cotización 49/50/51, pickup,
 snapshot, repetición, marca y dueño ajenos; no cubrió webhook ni Stripe reales.
-Las huellas de datos y seguridad coincidieron antes y después. La protección
-directa contra la ruta antigua con opt-in sigue pendiente de ensayo remoto.
+Las huellas de datos y seguridad coincidieron antes y después. Un segundo ensayo
+probó el guard instalado contra las rutas M6 y M7 antiguas y terminó con rollback.
 
 ## Reversión propuesta
 

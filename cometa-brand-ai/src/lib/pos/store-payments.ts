@@ -2,9 +2,29 @@ import 'server-only';
 import Stripe from 'stripe';
 import {PosApiError,type PosRequestContext} from './server';
 import {isMagentaLaunchPreview} from '../comu/magenta-preview-isolation';
+import {isMagentaPreviewRuntimeConfigured} from '../comu/magenta-preview-api';
 import {storeStripeRuntime,storePurchasesBlocked,storeExplicitPurchaseHold,assertStoreAccount,hasStoreConnectWebhook,type StorePaymentAccount} from '../../../packages/own-storefront/stripe-runtime';
 
 const configurationErrors=new Set(['STORE_PAYMENT_MODE_INVALID','STORE_LIVE_RELEASE_NOT_APPROVED','STORE_LIVE_ONBOARDING_NOT_APPROVED','STORE_PAYMENT_KEY_MODE_MISMATCH']);
+
+// Temporary, closed-by-default activation of the existing TEST account only.
+// This does not remove the purchase hold or authorize account creation.
+export function previewTestBindingVisible(brandSlug:string):boolean{
+ const env=process.env;
+ return isMagentaLaunchPreview()&&env.VERCEL_GIT_COMMIT_REF==='fix/magenta-launch-preview'&&env.VERCEL_PROJECT_ID==='prj_ecEVtItINKExbKMjTCfterMj1tJy'&&
+  brandSlug==='magenta-preview'&&isMagentaPreviewRuntimeConfigured(env)&&storeExplicitPurchaseHold(brandSlug,env);
+}
+export function previewTestActivationWindow(brandSlug:string,now=Date.now()):boolean{
+ const env=process.env,from=env.STOREFRONT_PREVIEW_TEST_ACTIVATION_FROM,until=env.STOREFRONT_PREVIEW_TEST_ACTIVATION_UNTIL;
+ const utc=(value:string|undefined)=>{
+  if(!value||!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(value))return NaN;
+  const parsed=Date.parse(value);
+  return Number.isFinite(parsed)&&new Date(parsed).toISOString().replace('.000Z','Z')===value?parsed:NaN;
+ };
+ const start=utc(from),end=utc(until);
+ return previewTestBindingVisible(brandSlug)&&env.STOREFRONT_PREVIEW_TEST_ACTIVATION_ENABLED==='true'&&Number.isFinite(now)&&
+  Number.isFinite(start)&&Number.isFinite(end)&&end>start&&end-start<=30*60*1000&&start<=now&&now<end;
+}
 
 export function storeOnboardingOrigin(env:Record<string,string|undefined>=process.env):URL|null{
  try{
@@ -61,14 +81,14 @@ export async function storePaymentState(c:PosRequestContext){
  if(mode!=='test'&&mode!=='live')throw new PosApiError(503,'POS_WEB_CONFIGURATION_REQUIRED','La configuración de pagos de este entorno no es válida. Contacta al administrador técnico.');
  const saved=await c.admin.from('store_payment_accounts').select('*').eq('brand_id',c.brand.id).eq('mode',mode).maybeSingle();
  if(saved.error)throw new PosApiError(503,'POS_WEB_LOOKUP_FAILED','No se pudo comprobar la cuenta receptora.');
- const binding=saved.data as StorePaymentAccount|null;
+ const binding=saved.data as (StorePaymentAccount & {updated_at:string;preview_test_activation_snapshot?:unknown})|null;
  let runtime:ReturnType<typeof storeStripeRuntime>|null=null, paymentRuntime:ReturnType<typeof storeStripeRuntime>|null=null;
  try{paymentRuntime=storeStripeRuntime();}catch(error){if(!(error instanceof Error&&configurationErrors.has(error.message)))throw error;}
  try{runtime=storeOnboardingRuntime(c.brand.slug);}catch(error){if(!(error instanceof Error&&configurationErrors.has(error.message)))throw error;}
  const previewMutationsBlocked=isMagentaLaunchPreview();
  const configurationReady=!!paymentRuntime&&hasStoreConnectWebhook(paymentRuntime.connectWebhook);
  const purchaseBlocked=storePurchasesBlocked(c.brand.slug);
- const activationSupported=!previewMutationsBlocked&&configurationReady&&!purchaseBlocked;
+ const activationSupported=configurationReady&&((!previewMutationsBlocked&&!purchaseBlocked)||previewTestActivationWindow(c.brand.slug));
  const onboardingOnly=mode==='live'&&process.env.STOREFRONT_LIVE_ENABLED!=='true';
  const onboardingSupported=!previewMutationsBlocked&&!!runtime&&!!storeOnboardingOrigin()&&(configurationReady||onboardingOnly||storeExplicitPurchaseHold(c.brand.slug));
  if(!runtime)return {mode,runtime:null,binding,account:null,ready:false,configurationReady,onboardingSupported,activationSupported};
