@@ -21,7 +21,7 @@ const publicSettings={shipping:{enabled:true,minDays:1,maxDays:3},pickup:{enable
 const settingsRoute=load('apps/magenta-storefront/app/api/store-settings/route.ts',{
  '../../../lib/public-store':{publicStore:()=>({slug:'fixture',client:{rpc:async name=>name==='store_public_settings_m7'?{data:publicSettings,error:null}:{data:{brandId:'brand'},error:null}}})},
  '../../../lib/payment-availability':{paymentAvailability:async()=>({mode:'test',ready:true,message:''})},
- '../../../lib/carrier-quote-guard':guard
+ '../../../lib/carrier-quote-guard':guard,'../../../lib/confirmed-checkout':{confirmedCheckoutEnabled:async()=>false}
 },env);
 for(const [flag,expected] of [[undefined,false],['false',false],['true',true],['invalid',true]]){
  if(flag===undefined)delete env.STOREFRONT_REQUIRE_CARRIER_QUOTE;else env.STOREFRONT_REQUIRE_CARRIER_QUOTE=flag;
@@ -38,7 +38,7 @@ const checkout=load('apps/magenta-storefront/app/api/checkout/route.ts',{
  'next/headers':{cookies:async()=>jar},'node:crypto':{randomBytes:()=>{throw Error('Unexpected random');}},'node:util':{isDeepStrictEqual:()=>true},
  '../../../../../packages/own-storefront/checkout-contract':{checkoutLines:v=>v,checkoutContact:v=>v,purchaseEvent:()=>null},
  '../../../../../packages/own-storefront/product-contract':{uuidPattern:/^[0-9a-f-]{36}$/},'../../../../../packages/own-storefront/stripe-runtime':{storePurchasesBlocked:()=>false},
- '../../../lib/carrier-quote-guard':guard,'../../../lib/checkout-server':server
+ '../../../lib/carrier-quote-guard':guard,'../../../lib/confirmed-checkout':{confirmedCheckoutEnabled:async()=>false},'../../../lib/payment-availability':{paymentAvailability:async()=>({ready:true,message:''})},'../../../lib/checkout-server':server
 },env);
 const call=(action,delivery='SHIPPING',contact=true)=>checkout.POST(new Request('https://store.example.test/api/checkout',{method:'POST',headers:{origin:'https://store.example.test'},body:JSON.stringify({action,delivery,method:'STRIPE',lines:[],...(contact?{contact:{}}:{}),attempt,order:id})}));
 // No opt-in, or explicitly false: behavior remains the existing one.
@@ -64,7 +64,7 @@ const require=createRequire(import.meta.url),slots=[],effects=[];let cursor=0,tr
 const react={useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>{slots[i]=typeof value==='function'?value(slots[i]):value;}];},useRef:init=>{const i=cursor++;return slots[i]??(slots[i]={current:init});},useEffect:effect=>effects.push(effect)};
 const contact={name:'',email:'',phone:'',line1:'',line2:'',city:'',state:'',postalCode:'',country:''};
 const oldQuote={items:[],currency:'MXN',subtotalCents:10000,discountCents:0,shippingCents:1234,totalCents:11234,quoteId:'old',ready:true,blockers:[]};
-const componentDeps={react,'react/jsx-runtime':require('react/jsx-runtime'),'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({...contact}),money:n=>String(n)},'./operations-contract':{orderStatusLabels:{}}};
+const componentDeps={react,'react/jsx-runtime':require('react/jsx-runtime'),'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({...contact}),money:n=>String(n)},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null}};
 const componentModule={exports:{}};
 const componentJs=ts.transpileModule(fs.readFileSync('packages/own-storefront/checkout.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
 vm.runInNewContext(componentJs,{module:componentModule,exports:componentModule.exports,Error,URL,AbortController,console,fetch:async()=>({ok:false,json:async()=>({code:replyCode,error:'Envío no disponible'})}),require:name=>{assert.ok(name in componentDeps,name);return componentDeps[name];}});

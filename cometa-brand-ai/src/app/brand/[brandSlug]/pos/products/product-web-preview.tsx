@@ -25,7 +25,7 @@ export function productPreviewModel(content:WebContent,catalog:WebCatalog,relate
   const base=catalog.mediaBase||"";
   const general=catalog.generalImageUrl && base && catalog.generalImageUrl.startsWith(base) ? catalog.generalImageUrl.slice(base.length) : catalog.generalImageUrl || null;
   return {id:catalog.id,brandId:"preview",name:catalog.name,currency:catalog.publicCurrency === undefined ? catalog.currency : catalog.publicCurrency,
-    content,generalImage:general,related:related.flatMap(r=>r.card?[r.card]:[]),variants:catalog.variants.filter(v=>v.active).map(v=>({
+    content,generalImage:general,factoryInfo:catalog.factoryInfo,related:related.flatMap(r=>r.card?[r.card]:[]),variants:catalog.variants.filter(v=>v.active).map(v=>({
       id:v.id,name:v.name,price:v.price,available:catalog.publicAvailability?.[v.id] ?? null,
       options:Object.fromEntries(Object.entries(v.attributes).filter(([,value])=>typeof value==="string"||typeof value==="number").map(([key,value])=>[key,String(value)])),
     }))};

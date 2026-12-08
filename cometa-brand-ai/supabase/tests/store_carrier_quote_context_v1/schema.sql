@@ -1,0 +1,22 @@
+create schema extensions;
+create extension if not exists pgcrypto with schema extensions;
+do $$begin
+ if not exists(select from pg_roles where rolname='anon') then create role anon; end if;
+ if not exists(select from pg_roles where rolname='authenticated') then create role authenticated; end if;
+ if not exists(select from pg_roles where rolname='service_role') then create role service_role; end if;
+end$$;
+create table brands(id uuid primary key, slug text unique not null, status text not null);
+create table pos_locations(id uuid primary key,brand_slug text not null,active bool not null,currency text not null);
+create table pos_products(id uuid primary key,brand_id text not null,brand_slug text not null);
+create table store_settings(brand_id uuid primary key,revision int not null,document jsonb not null,updated_by uuid,updated_at timestamptz);
+create table store_checkout_configuration(brand_id uuid primary key,location_id uuid not null,currency text not null);
+create table store_shipping_quotes(id uuid primary key default gen_random_uuid(),brand_id uuid not null,owner_hash text not null,request_hash text not null,location_id uuid not null,currency text not null,amount_cents bigint not null check(amount_cents>=0),provider text not null,provider_reference text not null,verified_at timestamptz not null,expires_at timestamptz not null,check(expires_at>verified_at));
+create table store_orders(id uuid primary key default gen_random_uuid(),shipping_quote_id uuid not null unique references store_shipping_quotes(id));
+alter table store_settings enable row level security;
+alter table store_shipping_quotes enable row level security;
+create function store_actor_m7(p_brand uuid,p_actor uuid) returns void language plpgsql as $$begin if p_actor<>'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'::uuid then raise exception 'POS_WEB_DENIED'; end if; end$$;
+insert into brands values('11111111-1111-4111-8111-111111111111','fixture-a','active'),('22222222-2222-4222-8222-222222222222','fixture-b','active');
+insert into pos_locations values('33333333-3333-4333-8333-333333333333','fixture-a',true,'MXN'),('44444444-4444-4444-8444-444444444444','fixture-b',true,'MXN');
+insert into pos_products values('55555555-5555-4555-8555-555555555555','11111111-1111-4111-8111-111111111111','fixture-a'),('66666666-6666-4666-8666-666666666666','22222222-2222-4222-8222-222222222222','fixture-b');
+insert into store_settings values('11111111-1111-4111-8111-111111111111',1,'{"locationId":"33333333-3333-4333-8333-333333333333","currency":"MXN","status":"OPEN","shipping":{"enabled":true},"pickup":{"enabled":true}}','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',now());
+insert into store_checkout_configuration values('11111111-1111-4111-8111-111111111111','33333333-3333-4333-8333-333333333333','MXN');

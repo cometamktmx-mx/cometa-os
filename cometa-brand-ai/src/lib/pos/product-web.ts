@@ -3,6 +3,7 @@ import { PosApiError, type PosRequestContext } from "./server";
 import { getPosMode } from "./staff-server";
 import { readProductChannels } from "./product-channels";
 import { emptyWebContent, generalProductImageUrl, parseWebContent, webMediaPaths, type WebCatalog, type WebRecord, type WebRelated } from "./product-web-contract";
+import { factoryProductInfo } from "../../../packages/own-storefront/factory-info";
 import { addGeneralImages, ownedGeneralImagePath, resolveRelatedInitialColorImages } from "./storefront-general-images";
 import { parseAppearance, type ProductCard } from "../../../packages/own-storefront/contract";
 import { storefrontPresentation } from "./storefront-presentation";
@@ -94,6 +95,10 @@ export async function readProductWeb(context: PosRequestContext, id: string, loc
     id: v.id, name: v.name, attributes: v.attributes ?? {}, price: Number(v.price), active: v.active,
     available: inventory.filter(i => i.variant_id === v.id).reduce((n, i) => n + Math.max(0, Number(i.quantity) - Number(i.reserved_quantity)), 0),
   })) };
+  if(process.env.STOREFRONT_FACTORY_INFO_BRAND===brand.slug) {
+    const info=await admin.rpc("store_factory_product_info_v1",{p_brand:brand.slug,p_product:id}).then(result=>result,()=>({data:null,error:true}));
+    catalog.factoryInfo=factoryProductInfo(info.error ? null : info.data);
+  }
   const web: WebRecord = record.data ? { revision: record.data.revision, draft: parseWebContent(record.data.draft, brand.slug), published: record.data.published ? parseWebContent(record.data.published, brand.slug) : null, publishedRevision: record.data.published_revision } : { revision: 0, draft: emptyWebContent(), published: null, publishedRevision: null };
   const media = Object.fromEntries([...new Set([...webMediaPaths(web.draft), ...(web.published ? webMediaPaths(web.published) : [])])].map(path => [path, admin.storage.from("pos-products").getPublicUrl(path).data.publicUrl]));
   const relatedIds = [...new Set([...web.draft.relatedIds, ...(web.published?.relatedIds ?? [])])];

@@ -17,7 +17,7 @@ export function parseProductConfig(value: unknown): ProductConfig {
   return { blocks, gap: Number(o.gap), gallery: o.gallery as ProductConfig["gallery"], fit: o.fit as ProductConfig["fit"], sticky: o.sticky, buyText: label(o.buyText), guideText: label(o.guideText), relatedText: label(o.relatedText) };
 }
 export type PublicVariant = { id: string; name: string; price: number; available: boolean | null; options: Record<string, string> };
-export type PublicProduct = { id: string; brandId: string; name: string; currency: string | null; content: WebContent; variants: PublicVariant[]; related: ProductCard[]; generalImage?: string | null };
+export type PublicProduct = { id: string; brandId: string; name: string; currency: string | null; content: WebContent; variants: PublicVariant[]; related: ProductCard[]; generalImage?: string | null; factoryInfo?: import('./factory-info').FactoryProductInfo };
 const sizeKeys = new Set(["size", "talla", "tamaño", "tamano"]);
 const colorKeys = new Set(["color", "colour"]);
 export function variantSize(variant: PublicVariant | undefined): string {

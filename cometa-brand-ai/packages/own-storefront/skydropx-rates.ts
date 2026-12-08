@@ -9,6 +9,7 @@ export type VerifiedShippingOption = {
   costCents: number;
   etaDays: number;
   originVerificationRequired: boolean | null;
+  providerExpiresAt: string | null;
 };
 export type VerifiedShippingQuotation = { quotationId: string; options: VerifiedShippingOption[] };
 
@@ -55,7 +56,10 @@ export function verifiedSkydropxRates(
       !Number.isSafeInteger(etaDays) || etaDays < 0 || etaDays > 365) continue;
     const originVerificationRequired = typeof rate.requires_origin_verification === "boolean"
       ? rate.requires_origin_verification : null;
-    options.push({ rateId, serviceCode, serviceName, carrier, currency, costCents, etaDays, originVerificationRequired });
+    const providerExpiresAt = typeof rate.expires_at === "string" &&
+      /^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:[.][0-9]{1,6})?Z$/.test(rate.expires_at) &&
+      Number.isFinite(Date.parse(rate.expires_at)) ? rate.expires_at : null;
+    options.push({ rateId, serviceCode, serviceName, carrier, currency, costCents, etaDays, originVerificationRequired, providerExpiresAt });
   }
   return options;
 }

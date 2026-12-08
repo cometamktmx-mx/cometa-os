@@ -4,7 +4,9 @@ import { isDeepStrictEqual } from "node:util";
 import { checkoutContact, checkoutLines, purchaseEvent } from "../../../../../packages/own-storefront/checkout-contract";
 import { uuidPattern } from "../../../../../packages/own-storefront/product-contract";
 import { storePurchasesBlocked } from "../../../../../packages/own-storefront/stripe-runtime";
-import { carrierQuoteRequired } from "../../../lib/carrier-quote-guard";
+import { carrierIntegrationEnabled,carrierQuoteRequired } from "../../../lib/carrier-quote-guard";
+import { confirmedCheckoutEnabled } from "../../../lib/confirmed-checkout";
+import { paymentAvailability } from "../../../lib/payment-availability";
 import { checkoutOrigin, checkoutStore, ownedOrder, ownerHash, continueOrder, operationQuote, safeOrder, shippingRequestHash } from "../../../lib/checkout-server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,7 +36,7 @@ export async function POST(request: Request) {
     const body: unknown = JSON.parse(text);
     if (!body || typeof body !== "object" || Array.isArray(body)) return reply({ error: "Solicitud inválida" }, 400);
     const b = body as Record<string, unknown>;
-    if (Object.keys(b).some(k => !["action", "lines", "contact", "attempt", "order","delivery","method"].includes(k))) return reply({ error: "Solicitud inválida" }, 400);
+    if (Object.keys(b).some(k => !["action", "lines", "contact", "attempt", "order","delivery","method","quoteId","fingerprint"].includes(k))) return reply({ error: "Solicitud inválida" }, 400);
     const delivery=b.delivery??'SHIPPING',method=b.method??'STRIPE';if(typeof delivery!=='string'||typeof method!=='string'||!['SHIPPING','PICKUP'].includes(delivery)||!['STRIPE','WHATSAPP'].includes(method))return reply({error:'Entrega o pago inválidos.'},400);
     // This storefront does not yet have a verified manual-payment workflow. Preserve recovery and cancellation of existing orders.
     if (method === 'WHATSAPP' && b.action === 'quote') return reply({error:'El pago por WhatsApp no está disponible.'},409);
@@ -54,6 +56,29 @@ export async function POST(request: Request) {
     }
     const lines = checkoutLines(b.lines), contact = b.contact === undefined ? undefined : checkoutContact(b.contact);
     if (b.action === "quote") {
+      const confirmed=await confirmedCheckoutEnabled();
+      if(confirmed){
+        if(!contact){
+          const cart=await operational.db.rpc('store_cart_pos_v1',{p_brand:operational.slug,p_lines:lines});
+          if(cart.error||!cart.data)return reply({error:'No se pudo revisar la bolsa. Comprueba disponibilidad y precio.'},409);
+          return reply({...cart.data,shippingCents:null,totalCents:null,quoteId:null,fingerprint:null,ready:false,blockers:['Completa tus datos y revisa la entrega.']});
+        }
+        const requestHash=await operational.db.rpc('store_request_hash_v1',{p_lines:lines,p_contact:contact,p_delivery:delivery,p_method:method});
+        if(requestHash.error||typeof requestHash.data!=='string'||!/^[0-9a-f]{64}$/.test(requestHash.data))throw Error('STORE_REQUEST_HASH_UNAVAILABLE');
+        const hash=requestHash.data;
+        let quoteId=b.quoteId;
+        if(delivery==='PICKUP'){
+          const pickup=await operational.db.rpc('store_shipping_quote_register_v1',{p_brand:operational.slug,p_owner:owner,p_hash:hash,p_delivery:'PICKUP',p_context_fingerprint:null,p_options:null});
+          if(pickup.error||!Array.isArray(pickup.data)||!pickup.data[0]?.id)return reply({error:'No se pudo revisar la recolección.'},409);
+          quoteId=pickup.data[0].id;
+        }else if(!carrierIntegrationEnabled())return reply({code:'STORE_CARRIER_QUOTE_UNAVAILABLE',error:'El envío aún no está disponible. Intenta más tarde o elige recolección.'},409);
+        if(typeof quoteId!=='string'||!uuidPattern.test(quoteId))return reply({code:'STORE_CARRIER_QUOTE_REQUIRED',error:'Selecciona una opción de envío vigente.'},409);
+        const q=await operational.db.rpc('store_quote_confirm_v1',{p_brand:operational.slug,p_owner:owner,p_lines:lines,p_contact:contact,p_delivery:delivery,p_method:method,p_hash:hash,p_quote:quoteId});
+        if(q.error||!q.data)return reply({code:'STORE_QUOTE_CHANGED',error:'La cotización cambió o venció. Vuelve a consultar la entrega.'},409);
+        if(typeof q.data.brandId!=='string'||!uuidPattern.test(q.data.brandId))throw Error('STORE_CONFIGURATION_REQUIRED');
+        const payment=await paymentAvailability(q.data.brandId);
+        return reply(payment.ready?q.data:{...q.data,ready:false,blockers:[...(Array.isArray(q.data.blockers)?q.data.blockers:[]),payment.message]});
+      }
       if (contact && delivery==='SHIPPING' && carrierQuoteRequired()) return reply({code:'STORE_CARRIER_QUOTE_UNAVAILABLE',error:'El envío aún no está disponible. Intenta más tarde o elige recolección.'},409);
       return reply(await operationQuote(lines, owner, contact,String(delivery),String(method)));
     }
@@ -66,11 +91,27 @@ export async function POST(request: Request) {
     }
     const existing = await ownedOrder(owner);
     if (existing) return reply({ order: safeOrder(existing), url: null, recover: true });
-    if (delivery==='SHIPPING' && carrierQuoteRequired()) return reply({code:'STORE_CARRIER_QUOTE_UNAVAILABLE',error:'El envío aún no está disponible. Intenta más tarde o elige recolección.'},409);
+    const confirmed=await confirmedCheckoutEnabled();
+    if (delivery==='SHIPPING' && carrierQuoteRequired() && !(confirmed&&carrierIntegrationEnabled())) return reply({code:'STORE_CARRIER_QUOTE_UNAVAILABLE',error:'El envío aún no está disponible. Intenta más tarde o elige recolección.'},409);
     if (method === 'WHATSAPP') return reply({error:'El pago por WhatsApp no está disponible.'},409);
     // This holds only new orders, regardless of payment method. Previously
     // created attempts above and explicit resume/cancel stay recoverable.
     if (storePurchasesBlocked(operational.slug)) return reply({ error: "La tienda aún no está disponible para nuevos pedidos." }, 409);
+    if(confirmed){
+      if(typeof b.quoteId!=='string'||!uuidPattern.test(b.quoteId)||typeof b.fingerprint!=='string'||!/^[0-9a-f]{64}$/.test(b.fingerprint))
+        return reply({code:'STORE_QUOTE_CHANGED',error:'Revisa de nuevo el precio y la entrega antes de continuar.'},409);
+      // Do not reserve inventory for a new attempt when the recipient account
+      // or webhook is unavailable. Existing attempts are recovered above.
+      const brand=await operational.db.from('brands').select('id').eq('slug',operational.slug).maybeSingle();
+      if(brand.error||!brand.data?.id||!uuidPattern.test(brand.data.id))throw Error('STORE_CONFIGURATION_REQUIRED');
+      const payment=await paymentAvailability(brand.data.id);
+      if(!payment.ready)return reply({code:'STORE_PAYMENT_UNAVAILABLE',error:payment.message},409);
+      const requestHash=await operational.db.rpc('store_request_hash_v1',{p_lines:lines,p_contact:contact,p_delivery:delivery,p_method:method});
+      if(requestHash.error||typeof requestHash.data!=='string'||!/^[0-9a-f]{64}$/.test(requestHash.data))throw Error('STORE_REQUEST_HASH_UNAVAILABLE');
+      const result=await operational.db.rpc('store_order_create_confirmed_v1',{p_brand:operational.slug,p_owner:owner,p_attempt:b.attempt,p_lines:lines,p_contact:contact,p_delivery:delivery,p_method:method,p_hash:requestHash.data,p_quote:b.quoteId,p_expected_fingerprint:b.fingerprint});
+      if(result.error||!result.data)return reply({code:'STORE_QUOTE_CHANGED',error:'El precio, la entrega o la disponibilidad cambiaron. Revisa de nuevo tu compra.'},409);
+      return reply(await continueOrder(result.data));
+    }
     const quote = await operationQuote(lines, owner, contact,String(delivery),String(method));
     if (!quote.ready || !quote.quoteId) return reply({ error: quote.blockers.join(" "), quote }, 409);
     const { slug, db } = checkoutStore();

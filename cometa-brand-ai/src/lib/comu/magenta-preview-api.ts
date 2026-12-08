@@ -21,6 +21,9 @@ export function isAllowedMagentaPreviewApi(pathname: string, method: string, que
     && !query.has("slug") && !query.has("brand_slug");
   const read = method === "GET" || method === "HEAD";
   if (path === "/api/pos/online-store/appearance") return exactBrand && (read || method === "POST" || method === "PATCH");
+  // Read-only reports retain their own session, operator, permission and
+  // location checks. The preview boundary must not enable report mutations.
+  if (path === "/api/pos/retail-reports") return exactBrand && method === "GET";
   if (path === "/api/pos/categories" || path === "/api/pos/product-config" || path === "/api/pos/products") return exactBrand && read;
   if (/^\/api\/pos\/products\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/web$/i.test(path)) return exactBrand && (read || method === "PATCH");
   if (/^\/api\/pos\/products\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/channels$/i.test(path)) return exactBrand && (method === "GET" || method === "PATCH");

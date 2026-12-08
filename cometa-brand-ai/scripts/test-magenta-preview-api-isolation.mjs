@@ -71,6 +71,7 @@ for (const [path, method] of [
 const product = '11111111-1111-4111-8111-111111111111';
 const editorRoutes = [
   ['/api/pos/online-store/appearance', 'GET'], ['/api/pos/online-store/appearance', 'PATCH'], ['/api/pos/online-store/appearance', 'POST'],
+  ['/api/pos/retail-reports', 'GET'],
   ['/api/pos/products', 'GET'], ['/api/pos/categories', 'GET'], ['/api/pos/product-config', 'GET'],
   [`/api/pos/products/${product}/web`, 'GET'], [`/api/pos/products/${product}/web`, 'PATCH'],
   [`/api/pos/products/${product}/channels`, 'GET'], [`/api/pos/products/${product}/channels`, 'PATCH'],
@@ -91,6 +92,8 @@ for (const [path, method] of [
   ['/api/pos/product-images?brandSlug=magenta-preview&purpose=web', 'DELETE'],
   ['/api/pos/storefront-videos?brandSlug=magenta-preview', 'GET'],
   ['/api/pos/online-store/appearance?brandSlug=magenta-preview', 'DELETE'],
+  ['/api/pos/retail-reports?brandSlug=magenta-preview', 'POST'],
+  ['/api/pos/retail-reports?brandSlug=magenta-preview', 'HEAD'],
   ['/api/pos/products?brandSlug=magenta-preview', 'POST'],
   ['/api/pos/categories?brandSlug=magenta-preview', 'PATCH'],
   ['/api/pos/product-config?brandSlug=magenta-preview', 'PATCH'],

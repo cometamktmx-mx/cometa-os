@@ -1,7 +1,7 @@
 import { uuidPattern } from "./product-contract";
 import type { BagLine } from "./bag";
-export type Contact = { email: string; name: string; phone: string; line1: string; line2: string; city: string; state: string; postalCode: string; country: string };
-export type CartQuote = { brandId: string; currency: string; items: { productId: string; variantId: string; name: string; variantName: string; quantity: number; unitCents: number; totalCents: number; available: boolean | null }[]; subtotalCents: number; discountCents: number | null; shippingCents: number | null; totalCents: number | null; quoteId: string | null; ready: boolean; blockers: string[] };
+export type Contact = { email: string; name: string; phone: string; line1: string; line2: string; city: string; state: string; postalCode: string; country: string; district?: string };
+export type CartQuote = { brandId: string; currency: string; items: { productId: string; variantId: string; name: string; variantName: string; quantity: number; unitCents: number; totalCents: number; available: boolean | null }[]; subtotalCents: number; discountCents: number | null; shippingCents: number | null; totalCents: number | null; quoteId: string | null; fingerprint?: string | null; ready: boolean; blockers: string[] };
 export const emptyContact = (): Contact => ({ email: "", name: "", phone: "", line1: "", line2: "", city: "", state: "", postalCode: "", country: "" });
 export function checkoutLines(value: unknown): BagLine[] {
   if (!Array.isArray(value) || !value.length || value.length > 100) throw Error("Revisa tu bolsa.");
@@ -17,8 +17,14 @@ export function checkoutLines(value: unknown): BagLine[] {
 export function checkoutContact(value: unknown): Contact {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Completa tus datos de entrega.");
   const v = value as Record<string, unknown>, out = emptyContact();
-  if (Object.keys(v).some(k => !(k in out))) throw Error("Datos de entrega inválidos.");
+  if (Object.keys(v).some(k => !(k in out) && k !== "district")) throw Error("Datos de entrega inválidos.");
   for (const k of Object.keys(out) as (keyof Contact)[]) { const s = v[k]; if (typeof s !== "string" || s.length > 200 || (k !== "line2" && !s.trim())) throw Error("Completa tus datos de entrega."); out[k] = s.trim(); }
+  // Preserve historical requests without a district; carrier shipping requires
+  // this extra field separately and never infers it from address line 2.
+  if (v.district !== undefined) {
+    if (typeof v.district !== "string" || !v.district.trim() || v.district.length > 160) throw Error("Completa tu colonia.");
+    out.district = v.district.trim();
+  }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.email) || !/^[A-Z]{2}$/.test(out.country) || !/^[0-9+() -]{7,30}$/.test(out.phone)) throw Error("Revisa correo, teléfono y país (código de dos letras).");
   return out;
 }
