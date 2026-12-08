@@ -6,7 +6,7 @@ import {getPosMode,requireRetailPermission} from '@/lib/pos/staff-server';
 import {getBrandSlugFromUrl,handlePosError,PosApiError} from '@/lib/pos/server';
 import {isMagentaLaunchPreview} from '@/lib/comu/magenta-preview-isolation';
 import {storePaymentState,syncStorePayment,requireStoreStripeRuntime,requireStoreOnboardingRuntime,requireStoreOnboardingOrigin} from '@/lib/pos/store-payments';
-import {assertStoreAccount,hasStoreConnectWebhook,type StorePaymentAccount} from '../../../../../../packages/own-storefront/stripe-runtime';
+import {assertStoreAccount,hasStoreConnectWebhook,storePurchasesBlocked,type StorePaymentAccount} from '../../../../../../packages/own-storefront/stripe-runtime';
 export const dynamic='force-dynamic';
 const reply=(data:unknown)=>Response.json(data,{headers:{'Cache-Control':'private, no-store'}});
 async function context(request:Request,mutation=false){const c=mutation?await requirePosMutationAccess({brandSlug:getBrandSlugFromUrl(request),operation:'settings.manage'}):await requirePosOperationalAccess({brandSlug:getBrandSlugFromUrl(request),entitlement:'pos.access'});assertWebAdministrator(c);await requireRetailPermission(c,"SETTINGS");if(await getPosMode(c)!=='RETAIL')throw new PosApiError(409,'POS_WEB_RETAIL_ONLY','Disponible para Retail.');return c;}
@@ -20,6 +20,7 @@ export async function POST(request:Request){try{
  if(!body||typeof body!=='object'||Array.isArray(body))throw new PosApiError(400,'POS_VALIDATION_ERROR','Solicitud inválida.');const b=body as Record<string,unknown>;
  if(Object.keys(b).some(k=>!['action','country'].includes(k))||typeof b.action!=='string'||!['create','onboard','sync','activate'].includes(b.action))throw new PosApiError(400,'POS_VALIDATION_ERROR','Acción inválida.');
  if(b.action==='create'&&(typeof b.country!=='string'||!/^[A-Z]{2}$/.test(b.country)))throw new PosApiError(400,'POS_VALIDATION_ERROR','Indica el país legal de la cuenta con dos letras.');
+ if(b.action==='activate'&&storePurchasesBlocked(c.brand.slug))throw new PosApiError(409,'POS_WEB_CONFLICT','La activación de compras aún no está autorizada para esta tienda.');
  // Validate the return origin before creating a Stripe account or mutating its binding.
  const origin=b.action==='create'||b.action==='onboard'?requireStoreOnboardingOrigin():null;
  // Account setup has its own gate. Activating a merchant for purchases still

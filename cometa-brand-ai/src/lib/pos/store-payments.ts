@@ -2,7 +2,7 @@ import 'server-only';
 import Stripe from 'stripe';
 import {PosApiError,type PosRequestContext} from './server';
 import {isMagentaLaunchPreview} from '../comu/magenta-preview-isolation';
-import {storeStripeRuntime,assertStoreAccount,hasStoreConnectWebhook,type StorePaymentAccount} from '../../../packages/own-storefront/stripe-runtime';
+import {storeStripeRuntime,storePurchasesBlocked,storeExplicitPurchaseHold,assertStoreAccount,hasStoreConnectWebhook,type StorePaymentAccount} from '../../../packages/own-storefront/stripe-runtime';
 
 const configurationErrors=new Set(['STORE_PAYMENT_MODE_INVALID','STORE_LIVE_RELEASE_NOT_APPROVED','STORE_LIVE_ONBOARDING_NOT_APPROVED','STORE_PAYMENT_KEY_MODE_MISMATCH']);
 
@@ -42,7 +42,14 @@ export function requireStoreStripeRuntime(){
  }
 }
 export function requireStoreOnboardingRuntime(brandSlug:string){
- try{return storeOnboardingRuntime(brandSlug);}catch(error){
+ try{
+  const runtime=storeOnboardingRuntime(brandSlug);
+  const onboardingOnly=runtime.mode==='live'&&process.env.STOREFRONT_LIVE_ENABLED!=='true';
+  // Preserve the legacy API when the optional hold is absent. When it is
+  // configured, adding a shared key must not enable an unrelated tenant.
+  if(process.env.STOREFRONT_PURCHASE_BLOCKED_BRANDS!==undefined&&!hasStoreConnectWebhook(runtime.connectWebhook)&&!onboardingOnly&&!storeExplicitPurchaseHold(brandSlug))throw Error('STORE_LIVE_ONBOARDING_NOT_APPROVED');
+  return runtime;
+ }catch(error){
   if(error instanceof Error&&configurationErrors.has(error.message))throw new PosApiError(503,'POS_WEB_CONFIGURATION_REQUIRED','Falta completar la configuración de pagos de este entorno. Contacta al administrador técnico.');
   throw error;
  }
@@ -58,9 +65,10 @@ export async function storePaymentState(c:PosRequestContext){
  try{runtime=storeOnboardingRuntime(c.brand.slug);}catch(error){if(!(error instanceof Error&&configurationErrors.has(error.message)))throw error;}
  const previewMutationsBlocked=isMagentaLaunchPreview();
  const configurationReady=!!paymentRuntime&&hasStoreConnectWebhook(paymentRuntime.connectWebhook);
- const activationSupported=!previewMutationsBlocked&&configurationReady;
+ const purchaseBlocked=storePurchasesBlocked(c.brand.slug);
+ const activationSupported=!previewMutationsBlocked&&configurationReady&&!purchaseBlocked;
  const onboardingOnly=mode==='live'&&process.env.STOREFRONT_LIVE_ENABLED!=='true';
- const onboardingSupported=!previewMutationsBlocked&&!!runtime&&!!storeOnboardingOrigin()&&(configurationReady||onboardingOnly);
+ const onboardingSupported=!previewMutationsBlocked&&!!runtime&&!!storeOnboardingOrigin()&&(configurationReady||onboardingOnly||storeExplicitPurchaseHold(c.brand.slug));
  if(!runtime)return {mode,runtime:null,binding,account:null,ready:false,configurationReady,onboardingSupported,activationSupported};
  // An absent binding is not an instruction to use the platform account.
  if(!binding?.stripe_account_id)return {mode,runtime,binding,account:null,ready:false,configurationReady,onboardingSupported,activationSupported};
@@ -71,7 +79,7 @@ export async function storePaymentState(c:PosRequestContext){
  }catch{
   throw new PosApiError(503,'POS_WEB_LOOKUP_FAILED','No se pudo consultar la cuenta receptora en Stripe. Inténtalo de nuevo o contacta al administrador técnico.');
  }
- const ready=!!paymentRuntime&&!!binding.active&&account.charges_enabled&&account.payouts_enabled&&account.details_submitted;
+ const ready=!purchaseBlocked&&!!paymentRuntime&&!!binding.active&&account.charges_enabled&&account.payouts_enabled&&account.details_submitted;
  return {mode,runtime,binding,account,ready,configurationReady,onboardingSupported,activationSupported};
 }
 export async function syncStorePayment(c:PosRequestContext){

@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { checkoutContact, checkoutLines, purchaseEvent } from "../../../../../packages/own-storefront/checkout-contract";
 import { uuidPattern } from "../../../../../packages/own-storefront/product-contract";
+import { storePurchasesBlocked } from "../../../../../packages/own-storefront/stripe-runtime";
 import { checkoutOrigin, checkoutStore, ownedOrder, ownerHash, continueOrder, operationQuote, safeOrder, shippingRequestHash } from "../../../lib/checkout-server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
     if (Object.keys(b).some(k => !["action", "lines", "contact", "attempt", "order","delivery","method"].includes(k))) return reply({ error: "Solicitud inválida" }, 400);
     const delivery=b.delivery??'SHIPPING',method=b.method??'STRIPE';if(typeof delivery!=='string'||typeof method!=='string'||!['SHIPPING','PICKUP'].includes(delivery)||!['STRIPE','WHATSAPP'].includes(method))return reply({error:'Entrega o pago inválidos.'},400);
     // This storefront does not yet have a verified manual-payment workflow. Preserve recovery and cancellation of existing orders.
-    if (method === 'WHATSAPP' && (b.action === 'quote' || b.action === 'pay')) return reply({error:'El pago por WhatsApp no está disponible.'},409);
+    if (method === 'WHATSAPP' && b.action === 'quote') return reply({error:'El pago por WhatsApp no está disponible.'},409);
     const jar = await cookies();let token = jar.get(cookieName)?.value;
     if (!token || !/^[0-9a-f]{64}$/.test(token)) { token = randomBytes(32).toString("hex");jar.set(cookieName, token, { httpOnly: true, sameSite: "lax", secure: new URL(request.url).protocol === "https:", path: "/", maxAge: 60 * 60 * 24 * 30 }); }
     const owner = ownerHash(token);
@@ -61,6 +62,10 @@ export async function POST(request: Request) {
     }
     const existing = await ownedOrder(owner);
     if (existing) return reply({ order: safeOrder(existing), url: null, recover: true });
+    if (method === 'WHATSAPP') return reply({error:'El pago por WhatsApp no está disponible.'},409);
+    // This holds only new orders, regardless of payment method. Previously
+    // created attempts above and explicit resume/cancel stay recoverable.
+    if (storePurchasesBlocked(operational.slug)) return reply({ error: "La tienda aún no está disponible para nuevos pedidos." }, 409);
     const quote = await operationQuote(lines, owner, contact,String(delivery),String(method));
     if (!quote.ready || !quote.quoteId) return reply({ error: quote.blockers.join(" "), quote }, 409);
     const { slug, db } = checkoutStore();
