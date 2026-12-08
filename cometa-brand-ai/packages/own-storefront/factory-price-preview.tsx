@@ -19,6 +19,9 @@ export type FactoryPricePreviewProps = {
   brandId: string;
   productId: string;
   selectedVariantId: string;
+  currentCurrency: string;
+  // These must come from the current eligible M5 product, not the projection.
+  currentVariants: readonly { variantId: string; retailUnitCents: number }[];
   projection: FactoryPriceProjection | null;
   lines: readonly FactoryPriceLine[];
   nowMs: number;
@@ -26,20 +29,30 @@ export type FactoryPricePreviewProps = {
 
 /** Fail closed when the projection, selection or current quantity is unknown. */
 export function factoryPricePreview(props: FactoryPricePreviewProps) {
-  const { brandId, productId, selectedVariantId, projection, lines, nowMs } = props;
+  const { brandId, productId, selectedVariantId, currentCurrency, currentVariants, projection, lines, nowMs } = props;
+  const actualNow = Date.now();
   if (!projection || projection.version !== 1 || projection.scope !== "product" || projection.combineVariants !== true ||
       !uuidPattern.test(brandId) || !uuidPattern.test(productId) || !uuidPattern.test(selectedVariantId) ||
       projection.brandId !== brandId || projection.productId !== productId ||
       !Number.isSafeInteger(projection.minQuantity) || projection.minQuantity < 1 || projection.minQuantity > 9900 ||
-      !["MXN", "USD", "EUR"].includes(projection.currency) || projection.pricesIncludeTax !== true || !Number.isSafeInteger(nowMs) ||
-      !Number.isSafeInteger(projection.expiresAt) || projection.expiresAt <= nowMs ||
+      !["MXN", "USD", "EUR"].includes(projection.currency) || projection.currency !== currentCurrency || projection.pricesIncludeTax !== true ||
+      !Number.isSafeInteger(nowMs) || nowMs < 0 || !Number.isSafeInteger(actualNow) || actualNow < 0 ||
+      !Number.isSafeInteger(projection.expiresAt) || projection.expiresAt <= Math.max(nowMs, actualNow) ||
       !Array.isArray(projection.variants) || !projection.variants.length || projection.variants.length > 250 ||
+      !Array.isArray(currentVariants) || !currentVariants.length || currentVariants.length > 250 ||
       !Array.isArray(lines) || lines.length > 100) return null;
 
+  const current = new Map<string, number>();
+  for (const variant of currentVariants) {
+    if (!variant || !uuidPattern.test(variant.variantId) || current.has(variant.variantId) ||
+        !Number.isSafeInteger(variant.retailUnitCents) || variant.retailUnitCents <= 0) return null;
+    current.set(variant.variantId, variant.retailUnitCents);
+  }
   const prices = new Map<string, FactoryPriceProjection["variants"][number]>();
   for (const variant of projection.variants) {
     if (!variant || !uuidPattern.test(variant.variantId) || prices.has(variant.variantId) ||
         !Number.isSafeInteger(variant.retailUnitCents) || variant.retailUnitCents <= 0 ||
+        current.get(variant.variantId) !== variant.retailUnitCents ||
         !Number.isSafeInteger(variant.factoryUnitCents) || variant.factoryUnitCents <= 0 ||
         variant.factoryUnitCents >= variant.retailUnitCents) return null;
     prices.set(variant.variantId, variant);
@@ -67,7 +80,9 @@ export function factoryPricePreview(props: FactoryPricePreviewProps) {
   };
 }
 
-/** Disconnected preview: no effects, persistence, pricing or checkout calls. */
+/** Disconnected preview: no effects, persistence, pricing or checkout calls.
+ * Do not connect until the consumer revalidates and forces a render at expiry,
+ * and handles server/client hydration consistently around that boundary. */
 export function FactoryPricePreview(props: FactoryPricePreviewProps) {
   const value = factoryPricePreview(props);
   if (!value) return null;

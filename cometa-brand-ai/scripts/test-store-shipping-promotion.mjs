@@ -27,12 +27,15 @@ for(const change of [{weightGrams:501},{lengthMm:301},{widthMm:251},{heightMm:81
 assert.equal(evaluate({...rule,packageLimits:limits},{...quote,packages:[box,box]}).eligible,false);
 assert.equal(evaluate({...rule,packageLimits:{maxPackages:null,maxWeightGrams:null,maxLengthMm:null,maxWidthMm:null,maxHeightMm:null}},quote).eligible,true);
 const noPromotion=evaluate(rule,{...quote,merchandiseBeforeDiscountCents:1000,discountCents:0});assert.equal(noPromotion.providerTotalCents,2399);assert.equal(noPromotion.buyerShippingCents,2399);assert.equal(noPromotion.merchantShippingSubsidyCents,0);
+for(const currency of ['USD','EUR'])assert.equal(evaluate({...rule,currency},{...quote,currency}).eligible,true);
+const largest=evaluate({...rule,maximumSubtotalCents:Number.MAX_SAFE_INTEGER},{...quote,merchandiseBeforeDiscountCents:Number.MAX_SAFE_INTEGER,discountCents:0,providerTotalCents:Number.MAX_SAFE_INTEGER});assert.equal(largest.merchantShippingSubsidyCents,Number.MAX_SAFE_INTEGER);
 const invalidCases=[
- [{...rule,version:''},quote],[{...rule,enabled:'true'},quote],[{...rule,currency:'mxn'},quote],
+ [{...rule,version:''},quote],[{...rule,version:'bad\u202eversion'},quote],[{...rule,enabled:'true'},quote],[{...rule,currency:'mxn'},quote],
  [{...rule,minimumSubtotalCents:-1},quote],[{...rule,maximumSubtotalCents:9999},quote],[{...rule,maximumSubtotalCents:1.2},quote],
  [{...rule,eligibleServiceCodes:[]},quote],[{...rule,eligibleServiceCodes:['a','a']},quote],
  [{...rule,packageLimits:{...limits,maxPackages:0}},quote],[{...rule,packageLimits:{maxPackages:1}},quote],
  [{...rule,unknown:true},quote],[rule,{...quote,currency:'USD'}],[rule,{...quote,discountCents:11001}],
+ [{...rule,currency:'JPY'},{...quote,currency:'JPY'}],[{...rule,currency:'ZZZ'},{...quote,currency:'ZZZ'}],
  [rule,{...quote,providerTotalCents:undefined}],[rule,{...quote,providerTotalCents:0}],[rule,{...quote,providerTotalCents:-1}],[rule,{...quote,providerTotalCents:NaN}],
  [rule,{...quote,providerTotalCents:Number.MAX_SAFE_INTEGER+1}],[rule,{...quote,serviceCode:''}],
  [rule,{...quote,packages:[]}],[rule,{...quote,packages:[{...box,weightGrams:0}]}],[rule,{...quote,packages:[{...box,lengthMm:1.5}]}],

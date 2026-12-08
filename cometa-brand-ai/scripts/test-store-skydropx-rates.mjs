@@ -29,10 +29,17 @@ for (const broken of [
   { success: undefined }, { success: false }, { success: "true" },
   { currency_code: undefined }, { currency_code: "USD" },
   { id: undefined }, { provider_service_code: undefined },
+  { id: 'bad\nrate' }, { provider_service_code: 'bad\u202ecode' },
   { provider_service_name: undefined }, { provider_display_name: undefined },
   { days: undefined }, { days: -1 }, { days: 1.5 }, { days: "" },
 ]) assert.equal(parse([{ ...valid, ...broken }], "MXN").length, 0);
 assert.equal(parse([valid], "mxn").length, 0);
+assert.equal(parse([{...valid,currency_code:'JPY'}], 'JPY').length, 0);
+assert.equal(parse([{...valid,currency_code:'ZZZ'}], 'ZZZ').length, 0);
+for(const currency of ['USD','EUR'])assert.equal(parse([{...valid,currency_code:currency}],currency).length,1);
+assert.equal(parse([{...valid,total:'90071992547409.91'}],'MXN')[0].costCents,Number.MAX_SAFE_INTEGER);
+assert.equal(parse([{...valid,total:'90071992547409.92'}],'MXN').length,0);
+assert.equal(parse([valid], {toString:()=>"MXN"}).length, 0);
 assert.equal(parse(null, "MXN").length, 0);
 assert.equal(parse([{ ...valid, total: undefined, amount: "1.20" }], "MXN").length, 0);
 assert.equal(parse([{ ...valid, total: "1.20", days: "0" }], "MXN")[0].costCents, 120);

@@ -10,6 +10,10 @@ export type ShippingOption = {
  serviceName:string;
  currency:string;
  amountCents:number;
+ providerCostCents:number;
+ merchantSubsidyCents:number;
+ promotionVersion:string|null;
+ originVerificationRequired:boolean;
  deliveryDays:number;
 };
 export type ShippingOptionsProps = {
@@ -20,12 +24,19 @@ export type ShippingOptionsProps = {
 };
 
 function validText(value:unknown):value is string{
- return typeof value==='string'&&value.length>0&&value.length<=200&&value===value.trim()&&!/[\u0000-\u001f\u007f]/.test(value);
+ return typeof value==='string'&&value.length>0&&value.length<=200&&value===value.trim()&&!/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value);
 }
 function validOption(value:ShippingOption):boolean{
  return !!value&&validText(value.id)&&validText(value.carrierName)&&validText(value.serviceName)&&
-  typeof value.currency==='string'&&/^[A-Z]{3}$/.test(value.currency)&&
+  typeof value.currency==='string'&&/^(?:MXN|USD|EUR)$/.test(value.currency)&&
   Number.isSafeInteger(value.amountCents)&&value.amountCents>=0&&
+  Number.isSafeInteger(value.providerCostCents)&&value.providerCostCents>0&&
+  Number.isSafeInteger(value.merchantSubsidyCents)&&value.merchantSubsidyCents>=0&&
+  value.amountCents<=value.providerCostCents&&value.merchantSubsidyCents===value.providerCostCents-value.amountCents&&
+  (value.promotionVersion===null||validText(value.promotionVersion))&&
+  (value.amountCents!==0||validText(value.promotionVersion))&&
+  // This is only a provider-reported prerequisite, not proof of verification.
+  value.originVerificationRequired===false&&
   Number.isSafeInteger(value.deliveryDays)&&value.deliveryDays>=0;
 }
 function formatCents(cents:number,currency:string):string{

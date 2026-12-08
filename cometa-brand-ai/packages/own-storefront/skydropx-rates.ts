@@ -13,7 +13,7 @@ export type VerifiedShippingOption = {
 export type VerifiedShippingQuotation = { quotationId: string; options: VerifiedShippingOption[] };
 
 function text(value: unknown): string | null {
-  return typeof value === "string" && value.trim() && value.trim().length <= 160 ? value.trim() : null;
+  return typeof value === "string" && value.trim() && value.trim().length <= 160 && !/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value) ? value.trim() : null;
 }
 
 function positiveCents(value: unknown): number | null {
@@ -30,7 +30,7 @@ export function verifiedSkydropxRates(
   value: unknown,
   expectedCurrency: string,
 ): VerifiedShippingOption[] {
-  if (!Array.isArray(value) || !/^[A-Z]{3}$/.test(expectedCurrency)) return [];
+  if (!Array.isArray(value) || typeof expectedCurrency !== "string" || !/^(?:MXN|USD|EUR)$/.test(expectedCurrency)) return [];
   const options: VerifiedShippingOption[] = [];
   const seen = new Set<string>();
   for (const raw of value) {
@@ -71,6 +71,6 @@ export function verifiedSkydropxQuotation(
   const quotation = value as Record<string, unknown>;
   const quotationId = text(quotation.id);
   if (!quotationId || quotationId !== expectedQuotationId || quotation.is_completed !== true || !Array.isArray(quotation.rates) ||
-    !/^[A-Z]{3}$/.test(expectedCurrency)) return null;
+    typeof expectedCurrency !== "string" || !/^(?:MXN|USD|EUR)$/.test(expectedCurrency)) return null;
   return { quotationId, options: verifiedSkydropxRates(quotation.rates, expectedCurrency) };
 }

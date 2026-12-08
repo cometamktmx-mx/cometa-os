@@ -48,11 +48,11 @@ function positive(value:unknown):number{
  const n=nonnegative(value);if(n===0)return invalid();return n;
 }
 function text(value:unknown):string{
- if(typeof value!=='string'||!value.length||value.length>100||value!==value.trim()||/[\u0000-\u001f\u007f]/.test(value))return invalid();
+ if(typeof value!=='string'||!value.length||value.length>100||value!==value.trim()||/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/.test(value))return invalid();
  return value;
 }
 function currency(value:unknown):string{
- const code=text(value);if(!/^[A-Z]{3}$/.test(code))return invalid();return code;
+ const code=text(value);if(!/^(?:MXN|USD|EUR)$/.test(code))return invalid();return code;
 }
 function limit(value:unknown):number|null{return value===null?null:positive(value);}
 
