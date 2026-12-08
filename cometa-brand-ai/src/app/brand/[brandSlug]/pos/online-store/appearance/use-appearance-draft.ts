@@ -4,7 +4,7 @@ import { usePosFetch } from "@/lib/pos/client-transport";
 import type { StoreSettings } from "../../../../../../../packages/own-storefront/operations-contract";
 import type { Appearance, ProductCard } from "../../../../../../../packages/own-storefront/contract";
 export type PresentationSettings = Pick<StoreSettings, "name" | "email" | "phone" | "address" | "policies"> & { pickup: Pick<StoreSettings["pickup"], "enabled" | "hours">; payments: Pick<StoreSettings["payments"], "stripe"> };
-export type AppearanceRecord = { revision: number; draft: Appearance; published?: Appearance | null; presentationSettings?: PresentationSettings | null; publishedRevision: number | null; products: ProductCard[]; preparation?: {id:string;name:string;image:string|null;reasons:string[]}[]; service: string; mediaBase: string; storeUrl?: string | null };
+export type AppearanceRecord = { revision: number; draft: Appearance; published?: Appearance | null; presentationSettings?: PresentationSettings | null; presentation?: { style: "legacy" | "movement"; testPreview: boolean }; publishedRevision: number | null; products: ProductCard[]; preparation?: {id:string;name:string;image:string|null;reasons:string[]}[]; service: string; mediaBase: string; storeUrl?: string | null };
 const equal = (a: Appearance, b: Appearance) => JSON.stringify(a) === JSON.stringify(b);
 const requiresBackup = (base: Appearance | null, next: Appearance) => !!base && base.schemaVersion !== 2 && next.schemaVersion === 2;
 class AppearanceLoadError extends Error {}

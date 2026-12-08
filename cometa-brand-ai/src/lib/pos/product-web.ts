@@ -5,6 +5,7 @@ import { readProductChannels } from "./product-channels";
 import { emptyWebContent, generalProductImageUrl, parseWebContent, webMediaPaths, type WebCatalog, type WebRecord, type WebRelated } from "./product-web-contract";
 import { addGeneralImages, ownedGeneralImagePath, resolveRelatedInitialColorImages } from "./storefront-general-images";
 import { parseAppearance, type ProductCard } from "../../../packages/own-storefront/contract";
+import { storefrontPresentation } from "./storefront-presentation";
 
 export function assertWebAdministrator(context: PosRequestContext) {
   // Same canonical A1 authority; retain POS's authenticated transport/context.
@@ -102,5 +103,5 @@ export async function readProductWeb(context: PosRequestContext, id: string, loc
   try { choices=await readRelatedChoices(context,related.data ?? []); }
   catch { choices=(related.data ?? []).map(choice=>({...choice})); previewError="No se pudieron verificar los productos relacionados para la vista previa."; }
   if(previewError) catalog.previewError=previewError;
-  return { catalog, web, channels, media, related: choices };
+  return { catalog, web, channels, media, related: choices, presentation: storefrontPresentation(brand.slug) };
 }

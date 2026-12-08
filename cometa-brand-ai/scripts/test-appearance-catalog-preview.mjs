@@ -51,6 +51,7 @@ const routeMocks = {
   '@/lib/pos/staff-server': { getPosMode: async () => 'RETAIL' },
   '@/lib/workspace/online-store-access': {},
   '@/lib/pos/appearance-catalog-preview': { appearanceCatalogPreview, catalogPreviewOptions },
+  '@/lib/pos/storefront-presentation': { storefrontPresentation: () => ({style:'legacy',testPreview:false}) },
   '@/lib/pos/storefront-general-images': imageModule.exports,
   '../../../../../../packages/own-storefront/video-contract': {},
   '../../../../../../packages/own-storefront/contract': {},

@@ -5,6 +5,7 @@ import { assertWebAdministrator } from "@/lib/pos/product-web";
 import { getPosMode } from "@/lib/pos/staff-server";
 import { readOnlineStoreService } from "@/lib/workspace/online-store-access";
 import { appearanceCatalogPreview, catalogPreviewOptions } from "@/lib/pos/appearance-catalog-preview";
+import { storefrontPresentation } from "@/lib/pos/storefront-presentation";
 import { addGeneralImages, addProductGeneralImages } from "@/lib/pos/storefront-general-images";
 import type { PublicProduct } from "../../../../../../packages/own-storefront/product-contract";
 import { detectStorefrontVideo, isOwnedStorefrontVideo, MAX_STOREFRONT_VIDEO_BYTES } from "../../../../../../packages/own-storefront/video-contract";
@@ -111,7 +112,7 @@ export async function GET(request: Request) {
     const preparation = (candidates.data ?? []).map(p => ({ id:p.id, name:p.name, image:typeof p.image_url === "string" && p.image_url.startsWith(mediaBase+c.brand.slug+"/") ? p.image_url : null, reasons: [!p.active ? "Producto inactivo" : "", !channels.data?.some(v=>v.product_id===p.id&&v.online_requested) ? "Selecciona Tienda online en Canales de venta" : "", !contents.data?.some(v=>v.product_id===p.id&&v.published_revision!==null) ? "Prepara y publica su Ficha web" : "", service.status!=="enabled" ? "Servicio de tienda no habilitado" : ""].filter(Boolean) }));
     let storeUrl: string | null = null;
     try { const urls: unknown = JSON.parse(process.env.OWN_STOREFRONT_URLS || "{}"); if (urls && typeof urls === "object") { const value = (urls as Record<string, unknown>)[c.brand.slug]; if (typeof value === "string") { const url = new URL(value); if (url.protocol === "https:" && !url.username && !url.password) storeUrl = url.origin; } } } catch { /* Unconfigured public URL is not a working connection. */ }
-    return ok({ storeUrl, revision: record.data?.revision ?? 0, draft, published, presentationSettings, publishedRevision: record.data?.published_revision ?? null, products: cards.data ?? [], preparation, service: service.status, mediaBase });
+    return ok({ storeUrl, presentation: storefrontPresentation(c.brand.slug), revision: record.data?.revision ?? 0, draft, published, presentationSettings, publishedRevision: record.data?.published_revision ?? null, products: cards.data ?? [], preparation, service: service.status, mediaBase });
   } catch (e) { return privateResponse(handlePosError(e)); }
 }
 // Selecting a legacy catalog photograph creates an immutable web copy. It never

@@ -1,0 +1,55 @@
+// The provider response is untrusted. A missing cost or currency is never a
+// free shipment; promotional discounts are applied separately by the server.
+export type VerifiedShippingOption = {
+  rateId: string;
+  serviceCode: string;
+  serviceName: string;
+  carrier: string;
+  currency: string;
+  costCents: number;
+  etaDays: number;
+};
+
+function text(value: unknown): string | null {
+  return typeof value === "string" && value.trim() && value.trim().length <= 160 ? value.trim() : null;
+}
+
+function positiveCents(value: unknown): number | null {
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const amount = String(value).trim();
+  if (!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(amount)) return null;
+  const [whole, fraction = ""] = amount.split(".");
+  const cents = Number(whole) * 100 + Number(fraction.padEnd(2, "0"));
+  return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
+}
+
+/** Parse flattened, explicitly successful rates without inventing price or timing. */
+export function verifiedSkydropxRates(
+  value: unknown,
+  expectedCurrency: string,
+): VerifiedShippingOption[] {
+  if (!Array.isArray(value) || !/^[A-Z]{3}$/.test(expectedCurrency)) return [];
+  const options: VerifiedShippingOption[] = [];
+  const seen = new Set<string>();
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
+    const rate = raw as Record<string, unknown>;
+    if (rate.success !== true) continue;
+    const rateId = text(rate.id);
+    const serviceCode = text(rate.provider_service_code);
+    const serviceName = text(rate.provider_service_name);
+    const carrier = text(rate.provider_display_name) ?? text(rate.provider_name);
+    const currency = text(rate.currency_code);
+    // The provider's total may include fees absent from amount.
+    const costCents = positiveCents(rate.total);
+    const days = rate.days;
+    const etaDays = typeof days === "number" || (typeof days === "string" && /^\d+$/.test(days.trim()))
+      ? Number(days) : NaN;
+    if (!rateId || seen.has(rateId) || !serviceCode || !serviceName || !carrier ||
+      currency !== expectedCurrency || costCents === null ||
+      !Number.isSafeInteger(etaDays) || etaDays < 0 || etaDays > 365) continue;
+    seen.add(rateId);
+    options.push({ rateId, serviceCode, serviceName, carrier, currency, costCents, etaDays });
+  }
+  return options;
+}

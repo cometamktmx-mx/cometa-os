@@ -8,7 +8,7 @@ import { ProductSalesChannels } from "./product-channels";
 import { BenefitIcon, ColorCircle, ProductWebPreview } from "./product-web-preview";
 import "./product-web.css";
 
-export type WebEditorData = { catalog: WebCatalog; web: WebRecord; channels: ProductChannels; media: Record<string, string>; related: WebRelated[] };
+export type WebEditorData = { catalog: WebCatalog; web: WebRecord; channels: ProductChannels; media: Record<string, string>; related: WebRelated[]; presentation?: { style: "legacy" | "movement"; testPreview: boolean } };
 type ProductChoice = WebRelated;
 type EditorProps = { data: WebEditorData; channels: ReactNode; save: (document: WebContent, revision: number, publish: boolean) => Promise<WebRecord>; upload: (file: File) => Promise<{ storagePath: string; imageUrl: string }>; search: (query: string) => Promise<ProductChoice[]>; reload: () => void; refreshPreview?: () => Promise<WebEditorData>; onDirtyChange?: (dirty: boolean) => void; movement?: boolean };
 const move = <T,>(items: T[], index: number, delta: number) => {
@@ -126,7 +126,7 @@ export function ProductWebEditor({ brandSlug, productId, locationId, onDirtyChan
   if (!productId) return <div className="pw-editor"><h2>Ficha web</h2><p>Guarda primero el producto y sus variantes en POS. Después podrás preparar su presentación web.</p></div>;
   if (error) return <div className="pw-editor" role="alert">{error}<button type="button" className="pw-secondary" onClick={() => setReload(n => n + 1)}>Reintentar</button></div>;
   if (!data) return <div className="pw-editor" role="status">Cargando ficha web…</div>;
-  return <WebEditorSurface key={reload} data={data} movement={brandSlug === "magenta-preview"} onDirtyChange={onDirtyChange} channels={<ProductSalesChannels brandSlug={brandSlug} productId={productId} />} reload={() => { setData(null); setReload(n => n + 1); }} refreshPreview={async () => { const response=await posFetch(url); const body=await response.json(); if(!response.ok) throw new Error(body.error || "No se pudo cargar la vista previa."); return body; }} save={async (document, revision, publish) => {
+  return <WebEditorSurface key={reload} data={data} movement={data.presentation?.style === "movement"} onDirtyChange={onDirtyChange} channels={<ProductSalesChannels brandSlug={brandSlug} productId={productId} />} reload={() => { setData(null); setReload(n => n + 1); }} refreshPreview={async () => { const response=await posFetch(url); const body=await response.json(); if(!response.ok) throw new Error(body.error || "No se pudo cargar la vista previa."); return body; }} save={async (document, revision, publish) => {
     const response = await posFetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ document, revision, publish }) });
     const body = await response.json(); if (!response.ok) throw Object.assign(new Error(body.error || "No se pudo guardar."), { code: body.code }); return body.web;
   }} upload={async file => {
