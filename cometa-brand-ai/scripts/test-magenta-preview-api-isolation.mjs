@@ -40,7 +40,7 @@ const proxy = load('src/proxy.ts', {
   './lib/comu/purchase-access': { isClosedComuPurchaseRequest: () => false },
   './lib/comu/magenta-preview-isolation': isolation, './lib/comu/magenta-preview-api': boundary,
 });
-const request = (path, method = 'GET') => ({ method, url: `https://fixture.invalid${path}`, nextUrl: new URL(`https://fixture.invalid${path}`) });
+const request = (path, method = 'GET', origin = 'https://fixture.invalid') => ({ method, url: `https://fixture.invalid${path}`, nextUrl: new URL(`https://fixture.invalid${path}`), headers: { get: name => name === 'origin' ? origin : null } });
 
 // Calls that might use shared production credentials, onboarding or DB writes
 // stop at the boundary before handlers, provider transports or request bodies.
@@ -53,6 +53,9 @@ for (const [path, method] of [
   ['/api/pos/team/invitations', 'POST'], ['/api/pos/online-store/payments', 'POST'],
   ['/api/pos/online-store/operations', 'POST'], ['/api/pos/unknown', 'GET'],
   ['/api/pos/staff', 'PATCH'], ['/api/pos/staff', 'DELETE'], ['/api/pos/staff/extra', 'POST'],
+  ['/api/pos/session', 'GET'], ['/api/pos/session', 'POST'], ['/api/pos/session', 'PATCH'],
+  ['/api/pos/session?brandSlug=other', 'DELETE'], ['/api/pos/session?brandSlug=magenta-preview', 'DELETE'],
+  ['/api/pos/session/extra', 'DELETE'],
   ['/comu/seller/connect-settings', 'POST'], ['/api', 'POST'], ['/signup', 'GET'], ['/comu', 'GET'],
   ['/brand/magenta-fitwear/pos', 'GET'], ['/brand/magenta-preview/pos/online-store', 'POST'],
 ]) {
@@ -67,6 +70,14 @@ for (const [path, method] of [
   ['/api/pos/retail-orders', 'GET'], ['/api/pos/devices', 'GET'],
   ['/api/pos/staff', 'GET'], ['/api/pos/staff', 'POST'],
 ]) assert.equal((await proxy.proxy(request(path, method))).next, true, `${method} ${path}`);
+for (const path of ['/api/pos/session','/api/pos/session/']) {
+  assert.equal((await proxy.proxy(request(path,'DELETE'))).next,true,`same-origin ${path}`);
+  for(const origin of ['https://other.invalid','null',null]) {
+    const denied=await proxy.proxy(request(path,'DELETE',origin));
+    assert.equal(denied.status,403,`origin rejected ${path}`);
+    assert.equal(denied.body.code,'MAGENTA_PREVIEW_ORIGIN_DENIED');
+  }
+}
 // Additional editor routes remain tenant-bound even for privileged users.
 const product = '11111111-1111-4111-8111-111111111111';
 const editorRoutes = [

@@ -20,6 +20,9 @@ export function isAllowedMagentaPreviewApi(pathname: string, method: string, que
   const exactBrand = query.getAll("brandSlug").length === 1 && query.get("brandSlug") === "magenta-preview"
     && !query.has("slug") && !query.has("brand_slug");
   const read = method === "GET" || method === "HEAD";
+  // Logout only affects the current authenticated user's terminal session.
+  // The proxy additionally requires a same-origin request for this mutation.
+  if (path === "/api/pos/session") return method === "DELETE" && [...query].length === 0;
   if (path === "/api/pos/online-store/appearance") return exactBrand && (read || method === "POST" || method === "PATCH");
   // Read-only reports retain their own session, operator, permission and
   // location checks. The preview boundary must not enable report mutations.

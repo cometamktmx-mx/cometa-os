@@ -1,12 +1,16 @@
 # Candidata de cotización POS confirmada — solo pruebas
 
-**No aplicada ni aprobada técnicamente todavía.** Archivo propuesto:
-`supabase/migrations/20261208211500_store_pos_confirmed_quote_v1.sql`.
+**Aplicada exclusivamente en Preview**, ledger `20261208140024`. Archivo:
+`supabase/preview-only/migrations/20261208211500_store_pos_confirmed_quote_v1.sql`.
 SHA-256 revisado: `f83101b89afb20af760effcc3bdb484830afc12aaed1542458f2084d8549d5c2`.
 El usuario autorizó crear, ensayar y aplicar migraciones exclusivamente en
 `ephmrsjnpkcgddulvckj`; no incluye producción ni cambios de RLS o políticas.
-La aplicación requiere la revisión del diff, preflight de identidad y los
-ensayos indicados abajo.
+El diff, destino y ensayo transaccional se revisaron antes de la aplicación.
+Los indicadores de checkout confirmado permanecen desactivados. Tras aplicar,
+las huellas de datos anteriores y de políticas, permisos y RLS existentes
+coincidieron; las funciones nuevas solo son ejecutables por `service_role`.
+El rechazo directo de M6/M7 legado con opt-in aún requiere ensayo remoto antes
+de activar la ruta para una compra.
 
 ## Finalidad y dependencias
 
@@ -102,9 +106,12 @@ simulado al adjuntar sesión se recuperó con la misma clave y sesión; la sesi�
 persistida se reutilizó y un pedido legado conservó su importe. Stripe recibe
 una sola línea por el total; el desglose se guarda en snapshots del pedido y no
 aparece desglosado en Checkout. No se llamó Stripe real.
-Los productos y la proyección pública son stubs sintéticos; no cubre M7 real,
-RLS, webhook, Stripe, Skydropx ni los datos de Preview. La comparación de RLS,
-la prueba transaccional real en Preview y las demás carreras siguen pendientes.
+En esa prueba local los productos y la proyección pública eran stubs. Luego,
+el ensayo remoto con rollback `supabase/tests/store_pos_confirmed_v1_preview_rollback.sql`
+usó la proyección M5 real de Preview y verificó cotización 49/50/51, pickup,
+snapshot, repetición, marca y dueño ajenos; no cubrió webhook ni Stripe reales.
+Las huellas de datos y seguridad coincidieron antes y después. La protección
+directa contra la ruta antigua con opt-in sigue pendiente de ensayo remoto.
 
 ## Reversión propuesta
 

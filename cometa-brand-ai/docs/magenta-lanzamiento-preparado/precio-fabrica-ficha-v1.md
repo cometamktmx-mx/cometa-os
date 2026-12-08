@@ -1,7 +1,6 @@
 # Precio de fábrica en ficha — candidata para pruebas
 
-La migración `20261208213000_store_factory_product_info_v1.sql` está preparada,
-sin aplicar. No cambia RLS ni políticas y no escribe documentos editoriales.
+La migración `supabase/preview-only/migrations/20261208213000_store_factory_product_info_v1.sql` se aplicó exclusivamente en Preview, ledger `20261208140253`. No cambia RLS ni políticas y no escribe documentos editoriales.
 Añade `factory_product_info_enabled` a ajustes, con valor inicial falso, y la
 función `store_factory_product_info_v1(text,uuid)`, solo para `service_role`.
 

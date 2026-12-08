@@ -182,6 +182,12 @@ export async function proxy(request: NextRequest) {
     if (isApiRequest ? !isAllowedMagentaPreviewApi(pathname, request.method, request.nextUrl.searchParams) : !isReadRequest || !isAllowedMagentaPreviewPage(pathname)) {
       return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_API_DISABLED" }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
+    // Session logout is the only newly permitted mutation here. Reject a
+    // missing or cross-site Origin before reaching the existing own-session
+    // handler; other deployments retain their existing behavior.
+    if (pathname.replace(/\/+$/, "") === "/api/pos/session" && request.method === "DELETE" && request.headers.get("origin") !== request.nextUrl.origin) {
+      return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_ORIGIN_DENIED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
     if (pathname === "/" || pathname === "/entry") return NextResponse.redirect(new URL("/brand/magenta-preview/pos/online-store", request.url));
   }
   if (isClosedComuPurchaseRequest(request.nextUrl.pathname, request.method)) {

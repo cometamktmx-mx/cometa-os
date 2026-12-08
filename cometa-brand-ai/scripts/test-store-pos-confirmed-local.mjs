@@ -24,8 +24,8 @@ const cartM6=extract(m10,/create or replace function public\.store_cart_m6\([\s\
 const pos=fs.readFileSync('docs/magenta-lanzamiento-preparado/ensayo-mayoreo-pos/pos-quote-production-definition.sql','utf8');
 const base=fs.readFileSync('docs/magenta-lanzamiento-preparado/ensayo-mayoreo-pos/schema.sql','utf8');
 const carrierMigration=fs.readFileSync('supabase/migrations/20261208031500_store_carrier_quote_context_v1.sql','utf8');
-const migration=fs.readFileSync('supabase/migrations/20261208211500_store_pos_confirmed_quote_v1.sql','utf8');
-const factoryInfoMigration=fs.readFileSync('supabase/migrations/20261208213000_store_factory_product_info_v1.sql','utf8');
+const migration=fs.readFileSync('supabase/preview-only/migrations/20261208211500_store_pos_confirmed_quote_v1.sql','utf8');
+const factoryInfoMigration=fs.readFileSync('supabase/preview-only/migrations/20261208213000_store_factory_product_info_v1.sql','utf8');
 let started=false;
 try{
  await run(['run','--pull','never','--rm','-d','--network','none','--name',name,'--user','postgres','--entrypoint','/bin/sh','public.ecr.aws/supabase/postgres:17.6.1.155','-c',"export PATH=/usr/lib/postgresql/17/bin:$PATH; initdb -D /tmp/confirmed-pg --no-locale --auth=trust >/dev/null && exec postgres -D /tmp/confirmed-pg -c listen_addresses='' -c unix_socket_directories=/tmp"]);started=true;
