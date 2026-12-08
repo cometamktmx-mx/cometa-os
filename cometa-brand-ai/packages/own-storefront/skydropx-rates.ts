@@ -8,7 +8,9 @@ export type VerifiedShippingOption = {
   currency: string;
   costCents: number;
   etaDays: number;
+  originVerificationRequired: boolean | null;
 };
+export type VerifiedShippingQuotation = { quotationId: string; options: VerifiedShippingOption[] };
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() && value.trim().length <= 160 ? value.trim() : null;
@@ -34,8 +36,11 @@ export function verifiedSkydropxRates(
   for (const raw of value) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
     const rate = raw as Record<string, unknown>;
-    if (rate.success !== true) continue;
     const rateId = text(rate.id);
+    // Conflicting provider IDs are ambiguous; never silently choose a price.
+    if (rateId && seen.has(rateId)) return [];
+    if (rateId) seen.add(rateId);
+    if (rate.success !== true) continue;
     const serviceCode = text(rate.provider_service_code);
     const serviceName = text(rate.provider_service_name);
     const carrier = text(rate.provider_display_name) ?? text(rate.provider_name);
@@ -45,11 +50,27 @@ export function verifiedSkydropxRates(
     const days = rate.days;
     const etaDays = typeof days === "number" || (typeof days === "string" && /^\d+$/.test(days.trim()))
       ? Number(days) : NaN;
-    if (!rateId || seen.has(rateId) || !serviceCode || !serviceName || !carrier ||
+    if (!rateId || !serviceCode || !serviceName || !carrier ||
       currency !== expectedCurrency || costCents === null ||
       !Number.isSafeInteger(etaDays) || etaDays < 0 || etaDays > 365) continue;
-    seen.add(rateId);
-    options.push({ rateId, serviceCode, serviceName, carrier, currency, costCents, etaDays });
+    const originVerificationRequired = typeof rate.requires_origin_verification === "boolean"
+      ? rate.requires_origin_verification : null;
+    options.push({ rateId, serviceCode, serviceName, carrier, currency, costCents, etaDays, originVerificationRequired });
   }
   return options;
+}
+
+// This recognizes only the documented legacy root-form contract. A different
+// response shape remains unavailable until independently validated in sandbox.
+export function verifiedSkydropxQuotation(
+  value: unknown,
+  expectedCurrency: string,
+  expectedQuotationId: string,
+): VerifiedShippingQuotation | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const quotation = value as Record<string, unknown>;
+  const quotationId = text(quotation.id);
+  if (!quotationId || quotationId !== expectedQuotationId || quotation.is_completed !== true || !Array.isArray(quotation.rates) ||
+    !/^[A-Z]{3}$/.test(expectedCurrency)) return null;
+  return { quotationId, options: verifiedSkydropxRates(quotation.rates, expectedCurrency) };
 }

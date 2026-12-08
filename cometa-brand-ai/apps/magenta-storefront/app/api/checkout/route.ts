@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { checkoutContact, checkoutLines, purchaseEvent } from "../../../../../packages/own-storefront/checkout-contract";
 import { uuidPattern } from "../../../../../packages/own-storefront/product-contract";
 import { storePurchasesBlocked } from "../../../../../packages/own-storefront/stripe-runtime";
+import { carrierQuoteRequired } from "../../../lib/carrier-quote-guard";
 import { checkoutOrigin, checkoutStore, ownedOrder, ownerHash, continueOrder, operationQuote, safeOrder, shippingRequestHash } from "../../../lib/checkout-server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -52,7 +53,10 @@ export async function POST(request: Request) {
       if (result.error) throw Error("STORE_CANCEL_FAILED");return reply({ order: safeOrder(result.data) });
     }
     const lines = checkoutLines(b.lines), contact = b.contact === undefined ? undefined : checkoutContact(b.contact);
-    if (b.action === "quote") return reply(await operationQuote(lines, owner, contact,String(delivery),String(method)));
+    if (b.action === "quote") {
+      if (contact && delivery==='SHIPPING' && carrierQuoteRequired()) return reply({code:'STORE_CARRIER_QUOTE_UNAVAILABLE',error:'El envío aún no está disponible. Intenta más tarde o elige recolección.'},409);
+      return reply(await operationQuote(lines, owner, contact,String(delivery),String(method)));
+    }
     if (b.action !== "pay" || !contact || typeof b.attempt !== "string" || !uuidPattern.test(b.attempt)) return reply({ error: "Revisa los datos de compra." }, 400);
     // Recovery precedes stock re-evaluation: an existing order owns its reserve and immutable totals.
     const replay = await ownedOrder(owner, undefined, b.attempt);
@@ -62,6 +66,7 @@ export async function POST(request: Request) {
     }
     const existing = await ownedOrder(owner);
     if (existing) return reply({ order: safeOrder(existing), url: null, recover: true });
+    if (delivery==='SHIPPING' && carrierQuoteRequired()) return reply({code:'STORE_CARRIER_QUOTE_UNAVAILABLE',error:'El envío aún no está disponible. Intenta más tarde o elige recolección.'},409);
     if (method === 'WHATSAPP') return reply({error:'El pago por WhatsApp no está disponible.'},409);
     // This holds only new orders, regardless of payment method. Previously
     // created attempts above and explicit resume/cancel stay recoverable.
