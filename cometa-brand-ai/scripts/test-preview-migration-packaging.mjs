@@ -10,6 +10,8 @@ const candidates={
  '20261208211500_store_pos_confirmed_quote_v1.sql':'f83101b89afb20af760effcc3bdb484830afc12aaed1542458f2084d8549d5c2',
  '20261208212000_store_carrier_quote_claim_v1.sql':'7707ca8fbde046cabca21c5e5b052101bcf185536310fbfd450ccc31d0decadc',
  '20261208213000_store_factory_product_info_v1.sql':'236214d8fb039da9a3c2b65e0da8e025cc03e5cde6d06318a79ccb3b2687fc60',
+ '20261208223000_preview_test_activate_m9.sql':'2150bb1bd3f2eb1dadbd10c2723766380976906438df6be227e0f59ac76dfae8',
+ '20261208224500_preview_test_cluster_guard_m9.sql':'14a6176de000860968c8bfe5b5e21a7295b953dc30005780f65b80da8c427120',
 };
 const applied={
  '20261208031500_store_carrier_quote_context_v1.sql':'97780eedc27240cc0aedf8747f77c86e10b4074a728d97a5c9023d00deab29b6',
@@ -43,4 +45,4 @@ for(const sql of [setup,cleanup]){
 assert.match(setup,/FIXTURE_RULE_ALREADY_EXISTS/);assert.match(setup,/'per_piece_discount',10\.00/);
 assert.match(cleanup,/FIXTURE_CHECKOUT_STILL_ENABLED/);assert.match(cleanup,/FIXTURE_PENDING_ORDER/);
 assert.match(cleanup,/to_jsonb\(r\)=expected/);assert.match(cleanup,/FIXTURE_RULE_CHANGED_OR_ABSENT/);
-console.log('PASS Preview migration packaging: four candidates isolated, reviewed bytes unchanged, applied migrations preserved and fixture preconditions/cleanup aligned. SQL fixture was not executed.');
+console.log('PASS Preview migration packaging: six candidates isolated, reviewed bytes unchanged, applied migrations preserved and fixture preconditions/cleanup aligned. SQL fixture was not executed.');

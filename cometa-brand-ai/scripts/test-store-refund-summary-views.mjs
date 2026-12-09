@@ -69,6 +69,14 @@ const legacy={...base};assert.match(renderToStaticMarkup(detail.OrderDetail({ord
 for(const test of cases){let index=0;const hooks={useState:init=>{const i=index++;return [i===3?{...base,refundSummary:test.summary}:typeof init==='function'?init():init,()=>{}]},useEffect:()=>{},useRef:x=>({current:x})};
  const deps={'react':hooks,'react/jsx-runtime':jsx,'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({}),money},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./refund-summary':{refundMessages,formatRefundCents}};
 const component=load('packages/own-storefront/checkout.tsx',deps,true);const html=renderToStaticMarkup(component.Checkout({brandId:brand,orderId:id,preview:true}));assert.match(html,test.expected);if(test.summary.state==='known'&&test.summary.confirmedCents===10000)assert.doesNotMatch(html,/aún no confirmado/);}
+{
+ let index=0;const order={...base,items:[{quantity:5,unit_cents:6500,snapshot:{name:'Modelo',variantName:'Cielo / M'}}],delivery_snapshot:{pickup:{address:'Dirección',hours:'Horario',instructions:'Indicaciones'}}};
+ const hooks={useState:init=>{const i=index++;return [i===3?order:typeof init==='function'?init():init,()=>{}]},useEffect:()=>{},useRef:x=>({current:x})};
+ const deps={'react':hooks,'react/jsx-runtime':jsx,'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({}),money},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./refund-summary':{refundMessages,formatRefundCents}};
+ const component=load('packages/own-storefront/checkout.tsx',deps,true),html=renderToStaticMarkup(component.Checkout({brandId:brand,orderId:id,preview:true})).replaceAll('<!-- -->','');
+ assert.ok(html.includes('Modelo · Cielo / M · 5 · 6500'));assert.ok(html.includes('Dirección · Horario · Indicaciones'));
+ assert.ok(!html.includes('Modelo ? Cielo'));assert.ok(!html.includes('Dirección ? Horario'));
+}
 console.log('PASS refund views: owner and brand scopes, absence/error unknown, no refund IDs, and partial/pending/full rendered in storefront and POS. Mocked DB and auth.');
 const gate=load('packages/own-storefront/refund-summary-server.ts',{'server-only':{}});
 const testUrl='https://ephmrsjnpkcgddulvckj.supabase.co',testEnv={VERCEL_ENV:'preview',STOREFRONT_PAYMENTS_MODE:'test',STOREFRONT_LIVE_ENABLED:'false',STOREFRONT_STRIPE_TEST_SECRET_KEY:'sk_test_synthetic',STOREFRONT_ONLINE_FINANCE_BRANDS:'other-brand'};

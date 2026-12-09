@@ -1,6 +1,10 @@
 # Relay temporal Stripe TEST de Preview
 
-**Preparado localmente; no desplegado, no activado y sin secretos configurados.** El relay de la prueba anterior y su destino Stripe fueron eliminados. El storefront de pruebas permanece protegido por Vercel: Stripe no puede entregar directamente un webhook a una página que responde con un desafío de autenticación.
+**Estado de la ventana TEST:** el relay temporal ya fue retirado de `ephmrsjnpkcgddulvckj`. La compra y su reenvío se observaron en TEST; el ledger confirmó el refund completo y la comparación posterior a su reenvío no mostró duplicados. El usuario confirmó desde Stripe que no quedaban entregas pendientes ni fallidas y posteriormente informó que desactivó el destino TEST creado para esta prueba y revocó su bypass individual de Vercel; estas dos acciones externas no se observaron independientemente. La cuenta TEST y la base se restauraron.
+
+La retirada de Supabase se ejecutó tras cotejar proyecto y fechas de los seis ajustes dedicados: primero se eliminó `MAGENTA_TEST_RELAY_ENABLED` y el endpoint pasó de 400 sin firma a 503; después se eliminó únicamente `magenta-preview-stripe-test-relay`, que quedó ausente del inventario y devolvió 404. Se retiraron los otros cinco ajustes dedicados y el postflight confirmó que los seis nombres estaban ausentes y que los otros siete ajustes conservaron sus nombres y fechas. No se consultaron valores de secretos ni se alteraron otras funciones. La retirada de variables o deployments de Vercel se documenta y comprueba por separado. Las instrucciones siguientes conservan el procedimiento histórico, no el estado actual.
+
+El relay de la prueba anterior y su destino Stripe fueron eliminados antes de esta ventana. El storefront de pruebas permanece protegido por Vercel: Stripe no puede entregar directamente un webhook a una página que responde con un desafío de autenticación.
 
 ## Alcance y verificaciones
 
@@ -18,7 +22,7 @@ El relay reconoce sin reenviar eventos firmados de otras cuentas conectadas. Par
 
 Los secretos se introducen **directamente por el titular o custodio en las pantallas seguras** de Stripe, Supabase y Vercel; nunca se solicitan o pegan en chat, archivos versionados, argumentos de comandos ni capturas. En Stripe TEST la pantalla de destino muestra una sola vez el secreto de firma; el custodio lo copia directamente a Supabase y ambos proyectos Vercel Preview. En Vercel: proyecto de tienda → Settings → Deployment Protection → Protection Bypass for Automation; guarda el bypass directamente en Supabase, sin abrir DevTools. En Supabase: proyecto de pruebas → Edge Functions → Secrets. En Vercel: proyectos tienda y administración → Settings → Environment Variables → Preview, rama exacta. Verificar **solo nombres, ámbito y presencia**.
 
-La CLI Supabase 2.118.0 se encontró instalada, pero `projects list` confirmó que **no está autenticada**. El MCP disponible para este proyecto ofrece SQL, no despliegue de Edge Functions ni gestión de secretos. El custodio puede iniciar `supabase login` en su propia terminal de forma privada y después permitir al responsable desplegar usando un directorio temporal, o realizar el despliegue en el Dashboard. No se ha iniciado sesión ni pedido un token.
+La CLI Supabase 2.118.0 se encontró instalada; el custodio inició sesión privadamente y se comprobó el proyecto de pruebas sin mostrar token. El MCP SQL falló posteriormente al renovar OAuth; la CLI autenticada confirmó por separado el destino antes de las operaciones autorizadas. No copiar ni mostrar tokens o secretos.
 
 ## Prueba y cierre
 
