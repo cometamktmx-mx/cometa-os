@@ -1,0 +1,33 @@
+// Synthetic component and stylesheet checks; not an actual browser review.
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url),jsx=require('react/jsx-runtime');
+const root='packages/own-storefront/';
+const css=fs.readFileSync('apps/magenta-storefront/app/atelier/movement-catalog.css','utf8');
+const commerce=fs.readFileSync('apps/magenta-storefront/app/atelier/movement-commerce.css','utf8');
+const homeCss=fs.readFileSync('apps/magenta-storefront/app/atelier/movement-home.css','utf8');
+assert.match(css,/\.mc-banner:not\(\.mc-banner-with-image\)\s*\{\s*border-left:0/);
+assert.match(css,/\.mc-banner:not\(\.mc-banner-with-image\)\s+\.mc-banner-copy\s*\{[^}]*border-left:4px solid/);
+assert.match(css,/\.mc-banner-with-image\s*\{[^}]*border-left:\s*0/);
+assert.match(css,/\.mc-banner-with-image\s+\.mc-banner-copy\s*\{[^}]*border-left:\s*4px solid/);
+assert.match(css,/\.mc-swatches button\s*\{[^}]*width:44px;[^}]*height:44px;[^}]*border-radius:50%/);
+assert.match(css,/\.mc-swatches button:focus-visible\s*\{[^}]*outline:/);
+assert.match(commerce,/\.atelier-search \.drawer-heading h2\s*\{[^}]*font-family:'Magenta Movimiento'/);
+assert.match(commerce,/\.atelier-search \.button\s*\{[^}]*border-radius:4px/);
+assert.match(homeCss,/\.movement-home h1,\.movement-home h2\{font-family:'Magenta Movimiento',sans-serif;font-weight:400;line-height:1\.1;letter-spacing:0/);
+for(const file of ['packages/own-storefront/movement-home.tsx','packages/own-storefront/catalog.tsx','packages/own-storefront/product.tsx','packages/own-storefront/checkout.tsx','apps/magenta-storefront/lib/atelier-controls.tsx'])assert.doesNotMatch(fs.readFileSync(file,'utf8'),/[←→↗↙]/,file);
+const arrow=ts.transpileModule(fs.readFileSync(root+'movement-arrow.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+const icon={exports:{}};vm.runInNewContext(arrow,{module:icon,exports:icon.exports,require:n=>{assert.equal(n,'react/jsx-runtime');return jsx;}});
+for(const direction of ['left','right','up-right']){const svg=icon.exports.MovementArrow({direction});assert.equal(svg.type,'svg');assert.equal(svg.props['aria-hidden'],'true');assert.equal(svg.props.focusable,'false');}
+let stateIndex=0;const states=[];const hooks={useState:init=>{const i=stateIndex++;if(!(i in states))states[i]=typeof init==='function'?init():init;return [states[i],value=>{states[i]=typeof value==='function'?value(states[i]):value;}];},useRef:()=>({current:null})};
+const code=ts.transpileModule(fs.readFileSync(root+'catalog.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+const deps={'react':hooks,'react/jsx-runtime':jsx,'./product-contract':{productHref:(id,color)=>`/productos/${id}?color=${color}`},'./contract':{mediaUrl:(base,path)=>base+path},'./catalog-contract':{},'./product-images':{generalImageNotice:'Imagen general',productImages:(photos,general)=>photos.length?{kind:'color',photos}:general?{kind:'general',photos:[{path:general}]}:{kind:'missing',photos:[]}},'./movement-arrow':icon.exports};
+const module={exports:{}};vm.runInNewContext(code,{module,exports:module.exports,require:n=>{assert.ok(n in deps,n);return deps[n];},Intl});
+const product={id:'test',name:'Prenda',currency:'MXN',min:75,max:75,available:true,generalImage:null,colors:[{id:'a',name:'Cielo',hex:'#abcdef',swatch:'',photos:[],min:75,max:75,available:true},{id:'b',name:'Sin muestra',hex:'',swatch:'',photos:[],min:75,max:75,available:true}]};
+const render=()=>{stateIndex=0;return module.exports.CatalogCard({product,config:{swatches:true,ratio:'square'},mediaBase:'https://example.test/'});};
+const nodes=tree=>{const out=[];const visit=x=>{if(Array.isArray(x))return x.forEach(visit);if(x&&typeof x==='object'){out.push(x);visit(x.props?.children);}};visit(tree);return out;};
+let tree=render(),buttons=nodes(tree).filter(x=>x.type==='button');assert.equal(buttons.length,2);assert.deepEqual(buttons.map(x=>x.props['aria-label']),['Cielo','Sin muestra']);assert.ok(buttons.every(x=>x.props.type==='button'));assert.equal(buttons[0].props['aria-pressed'],true);assert.equal(buttons[1].props['aria-pressed'],false);buttons[1].props.onClick();tree=render();buttons=nodes(tree).filter(x=>x.type==='button');assert.equal(buttons[1].props['aria-pressed'],true);assert.ok(nodes(tree).some(x=>x.type==='small'&&x.props.children==='Sin muestra'));assert.ok(nodes(tree).some(x=>x.type==='a'&&x.props.href==='/productos/test?color=b'));
+console.log('PASS cinco ajustes: estilos, SVG decorativo y selección de color sintética. Sin navegador ni interacción real de teclado/táctil.');

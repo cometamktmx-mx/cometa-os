@@ -16,7 +16,7 @@ const catalog=[{id,name:'Producto seleccionado',min:100,max:100,currency:'MXN',a
 const settings={name:'Tienda de prueba',policies:{},payments:{stripe:false},pickup:{enabled:false},shipping:{enabled:false},tiers:[]};
 const store={slug:'fixture',client:{rpc:async name=>name==='store_brand_context_m6'?{data:{brandId:'brand'},error:null}:name==='store_public_settings_m7'?{data:settings,error:null}:{data:{products:catalog},error:null}}};
 const controlsModule={exports:{}};
-vm.runInNewContext(transpile('apps/magenta-storefront/lib/atelier-controls.tsx'),{module:controlsModule,exports:controlsModule.exports,URL,require:name=>name==='next/link'?{__esModule:true,default:({href,children,...props})=>elem('a',{href,...props},children)}:name==='./atelier-logo'?{AtelierLogo:()=>elem('span',{'data-logo':true},'Logo original')}:name==='../../../packages/own-storefront/movement-style'?loadPackage('movement-style'):name==='../../../packages/own-storefront/bag'?{}:name==='../../../packages/own-storefront/checkout-contract'?{}:require(name)});
+vm.runInNewContext(transpile('apps/magenta-storefront/lib/atelier-controls.tsx'),{module:controlsModule,exports:controlsModule.exports,URL,require:name=>name==='next/link'?{__esModule:true,default:({href,children,...props})=>elem('a',{href,...props},children)}:name==='./atelier-logo'?{AtelierLogo:()=>elem('span',{'data-logo':true},'Logo original')}:name==='./atelier-bag.css'?{}:name==='../../../packages/own-storefront/product-contract'?{}:name==='../../../packages/own-storefront/movement-arrow'?{MovementArrow:()=>null}:name==='../../../packages/own-storefront/movement-style'?loadPackage('movement-style'):name==='../../../packages/own-storefront/bag'?{}:name==='../../../packages/own-storefront/checkout-contract'?{}:require(name)});
 const link={__esModule:true,default:({href,children,...props})=>elem('a',{href,...props},children)};
 const newsletterModule={exports:{}};
 vm.runInNewContext(transpile('apps/magenta-storefront/lib/newsletter-popup.tsx'),{module:newsletterModule,exports:newsletterModule.exports,require:name=>name==='./newsletter-contract'?{newsletterConsentText:'Consentimiento'}:name==='../../../packages/own-storefront/movement-style'?loadPackage('movement-style'):require(name)});
@@ -31,6 +31,7 @@ const movementMocks={
  '../../apps/magenta-storefront/lib/atelier-reference.json':JSON.parse(fs.readFileSync('apps/magenta-storefront/lib/atelier-reference.json','utf8')),
  './contract':contract,
  './movement-style':loadPackage('movement-style'),
+ './movement-arrow':{MovementArrow:()=>null},
  './section-registry':loadPackage('section-registry'),
  './catalog':{CatalogCard:({product})=>elem('article',{'data-product':product.id},product.name)},
  './catalog-contract':{defaultCatalog:()=>({})},
@@ -41,6 +42,7 @@ const mocks={
  './atelier-content':contentModule.exports,
  '../../../packages/own-storefront/movement-home':movementModule.exports,
  './public-store':{publicStore:()=>store},
+ '../../../src/lib/pos/storefront-general-images':{addGeneralImages:async products=>products.map(product=>({...product,generalImage:null}))},
 };
 const homeModule={exports:{}};vm.runInNewContext(transpile('apps/magenta-storefront/lib/atelier-store.tsx'),{module:homeModule,exports:homeModule.exports,URL,Intl,Date,process:{env:{VERCEL_ENV:'preview',STOREFRONT_PAYMENTS_MODE:'test'}},require:name=>{if(!(name in mocks))throw Error(name);return mocks[name];}});
 const entry=(fields={})=>({title:'',text:'',image:'',url:'',productId:'',...fields}),section=(kind,fields={})=>({kind,enabled:true,title:'',text:'',image:'',url:'',entries:[],...fields});
@@ -68,7 +70,7 @@ const fallback=renderToStaticMarkup(await homeModule.exports.AtelierStore({...pr
 assert.match(fallback,/Producto sin foto/);assert.match(fallback,/Fotografía no disponible/);assert.doesNotMatch(fallback,/NO-ES-UNA-MONEDA/);
 let imageFailed=false;
 const isolatedControls={exports:{}};
-vm.runInNewContext(transpile('apps/magenta-storefront/lib/atelier-controls.tsx'),{module:isolatedControls,exports:isolatedControls.exports,URL,require:name=>name==='react'?{...React,useState:()=>[imageFailed,value=>{imageFailed=value;}]}:name==='next/link'?{__esModule:true,default:({href,children,...props})=>elem('a',{href,...props},children)}:name==='./atelier-logo'?{AtelierLogo:()=>elem('span',{'data-logo':true},'Logo original')}:name==='../../../packages/own-storefront/movement-style'?loadPackage('movement-style'):name==='../../../packages/own-storefront/bag'?{}:name==='../../../packages/own-storefront/checkout-contract'?{}:require(name)});
+vm.runInNewContext(transpile('apps/magenta-storefront/lib/atelier-controls.tsx'),{module:isolatedControls,exports:isolatedControls.exports,URL,require:name=>name==='react'?{...React,useState:()=>[imageFailed,value=>{imageFailed=value;}]}:name==='next/link'?{__esModule:true,default:({href,children,...props})=>elem('a',{href,...props},children)}:name==='./atelier-logo'?{AtelierLogo:()=>elem('span',{'data-logo':true},'Logo original')}:name==='./atelier-bag.css'?{}:name==='../../../packages/own-storefront/product-contract'?{}:name==='../../../packages/own-storefront/movement-arrow'?{MovementArrow:()=>null}:name==='../../../packages/own-storefront/movement-style'?loadPackage('movement-style'):name==='../../../packages/own-storefront/bag'?{}:name==='../../../packages/own-storefront/checkout-contract'?{}:require(name)});
 let image=isolatedControls.exports.AtelierProductImage({src:'https://assets.test/fixture/web/photo.jpg',alt:'Prenda'});
 assert.equal(image.type,'img');image.props.onError();assert.equal(imageFailed,true);
 image=isolatedControls.exports.AtelierProductImage({src:'https://assets.test/fixture/web/photo.jpg',alt:'Prenda'});

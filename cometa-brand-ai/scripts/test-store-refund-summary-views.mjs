@@ -82,7 +82,7 @@ const unconfirmed=renderSummary({...base,preparation_status:'NEW',delivery_statu
  let index=0;const variant='33333333-3333-4333-8333-333333333333',product='44444444-4444-4444-8444-444444444444';
  const line={productId:product,variantId:variant,quantity:5},quote={currency:'MXN',items:[{variantId:variant,name:'Modelo',variantName:'S ? BUBBLE GUM',unitCents:7500,available:true}],subtotalCents:37500,discountCents:0,shippingCents:0,totalCents:37500,blockers:[],ready:true};
  const hooks={useState:init=>{const i=index++;return [i===0?[line]:i===1?quote:i===4?false:typeof init==='function'?init():init,()=>{}]},useEffect:()=>{},useRef:x=>({current:x})};
- const deps={'react':hooks,'react/jsx-runtime':jsx,'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({}),money},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./order-summary':{OrderPhoto:()=>null,OrderSummary:()=>null},'./product-contract':{variantAttributesLabel}};
+ const deps={'react':hooks,'react/jsx-runtime':jsx,'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({}),money},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./order-summary':{OrderPhoto:()=>null,OrderSummary:()=>null},'./product-contract':{variantAttributesLabel},'./movement-arrow':{MovementArrow:()=>null}};
  const component=load('packages/own-storefront/checkout.tsx',deps,true),html=renderToStaticMarkup(component.Checkout({brandId:brand,preview:true,bagOnly:true}));
  assert.match(html,/S · BUBBLE GUM/);assert.doesNotMatch(html,/S \? BUBBLE GUM/);
 }

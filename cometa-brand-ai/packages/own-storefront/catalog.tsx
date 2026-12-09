@@ -4,6 +4,7 @@ import { productHref } from "./product-contract";
 import { mediaUrl, type Appearance } from "./contract";
 import { catalogHref, type CatalogConfig, type CatalogProduct, type CatalogQuery, type CatalogResult, type Facet } from "./catalog-contract";
 import { generalImageNotice, productImages } from "./product-images";
+import { MovementArrow } from "./movement-arrow";
 
 export function CatalogCard({ product: p, config, mediaBase, initialColor = "", initialSize = "" }: { product: CatalogProduct; config: CatalogConfig; mediaBase: string; initialColor?: string; initialSize?: string }) {
   const [selected, setSelected] = useState(p.colors.find(c => c.name.toLowerCase() === initialColor.toLowerCase())?.id ?? p.colors[0]?.id ?? "");
@@ -20,7 +21,7 @@ export function CatalogCard({ product: p, config, mediaBase, initialColor = "", 
   </a>{generalImage && <p className="mc-general-image-notice">{generalImageNotice}</p>}<h2><a href={productHref(p.id, color?.id, "", initialSize)}>{p.name}</a></h2>{price && <p className="mc-price">{min !== max ? "Desde " : ""}{price}</p>}
     {config.swatches && p.colors.some(c => c.name) && <div className="mc-swatches" aria-label={"Colores de " + p.name}>{p.colors.map(c => <button type="button" key={c.id} aria-label={c.name} aria-pressed={c.id === selected} title={c.hex || c.swatch ? c.name : c.name + " · tono sin configurar"} onClick={() => setSelected(c.id)}><span style={{ backgroundColor: /^#[a-f0-9]{6}$/i.test(c.hex) ? c.hex : undefined }} className={!c.hex && !c.swatch ? "mc-neutral" : ""}>{c.swatch && <img src={mediaUrl(mediaBase,c.swatch)} alt="" />}</span></button>)}</div>}
     {color && <small className="mc-color-name" aria-live="polite">{color.name}</small>}
-    <a className="mc-view-product" href={productHref(p.id, color?.id, "", initialSize)}>Ver producto <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5"><path d="M3 12h17m-6-6 6 6-6 6"/></svg></a>
+    <a className="mc-view-product" href={productHref(p.id, color?.id, "", initialSize)}>Ver producto <MovementArrow/></a>
   </article>;
 }
 export function Catalog({ data, query, config, mediaBase, mediaLayout }: { data: CatalogResult; query: CatalogQuery; config: CatalogConfig; mediaBase: string; mediaLayout?: Appearance["mediaLayout"] }) {
@@ -48,8 +49,8 @@ export function Catalog({ data, query, config, mediaBase, mediaLayout }: { data:
     <div className="mc-toolbar"><p role="status">{data.total} {data.total === 1 ? "producto" : "productos"}</p><button className="mc-open-filters" onClick={() => dialog.current?.showModal()}>Filtrar y ordenar</button><form action="/catalogo" method="get" className="mc-sort">{["q","category","color","size","min","max"].map(k => input(k,String(query[k as keyof CatalogQuery])))}{query.available && input("available","1")}<label>Ordenar<select name="sort" defaultValue={query.sort}><option value="newest">Novedades</option><option value="price_asc">Precio: menor a mayor</option><option value="price_desc">Precio: mayor a menor</option><option value="name">Nombre</option></select></label><button type="submit">Ordenar</button></form></div>
     </div>
     <div className="mc-layout"><aside className="mc-sidebar"><h2>Filtrar</h2>{form}</aside><section aria-label="Resultados"><div className="mc-active">{chips.map(c => <a key={c.key} href={catalogHref(query,{[c.key]:c.key === "available" ? false : "",page:1})} aria-label={"Quitar " + c.label}>{c.label} ×</a>)}{chips.length > 0 && <a href="/catalogo">Limpiar todo</a>}</div>
-      {data.products.length ? <div className="mc-grid">{data.products.map(p => <CatalogCard key={p.id + query.color} product={p} config={config} mediaBase={mediaBase} initialColor={query.color} initialSize={query.size} />)}</div> : <div className="mc-empty"><h2>No hay productos con estos filtros.</h2><p>Prueba otra combinación o vuelve a ver todo el catálogo.</p><a href="/catalogo">Limpiar filtros →</a></div>}
-      <nav className="mc-pagination" aria-label="Paginación">{data.page > 1 && <a href={catalogHref(query,{page:data.page-1})}>← Anterior</a>}<span>Página {data.page} de {Math.max(1,Math.ceil(data.total/data.perPage))}</span>{data.page * data.perPage < data.total && <a href={catalogHref(query,{page:data.page+1})}>Siguiente →</a>}</nav>
+      {data.products.length ? <div className="mc-grid">{data.products.map(p => <CatalogCard key={p.id + query.color} product={p} config={config} mediaBase={mediaBase} initialColor={query.color} initialSize={query.size} />)}</div> : <div className="mc-empty"><h2>No hay productos con estos filtros.</h2><p>Prueba otra combinación o vuelve a ver todo el catálogo.</p><a href="/catalogo">Limpiar filtros <MovementArrow/></a></div>}
+      <nav className="mc-pagination" aria-label="Paginación">{data.page > 1 && <a href={catalogHref(query,{page:data.page-1})}><MovementArrow direction="left"/> Anterior</a>}<span>Página {data.page} de {Math.max(1,Math.ceil(data.total/data.perPage))}</span>{data.page * data.perPage < data.total && <a href={catalogHref(query,{page:data.page+1})}>Siguiente <MovementArrow/></a>}</nav>
     </section></div>
     <dialog ref={dialog} className="mc-dialog" aria-label="Filtros del catálogo"><div className="mc-dialog-top"><h2>Filtrar</h2><button aria-label="Cerrar filtros" onClick={() => dialog.current?.close()}>Cerrar ×</button></div>{form}</dialog>
   </div>;

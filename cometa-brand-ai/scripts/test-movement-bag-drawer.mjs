@@ -25,7 +25,7 @@ vm.runInNewContext(source,{module,exports:module.exports,window:{addEventListene
   return {ok:true,json:async()=>({images:{variant:{url:'/general.jpg',kind:'general'}},variants:{variant:{options:{size:'M'},colorName:'azul'}}})};
  }
  throw Error('Unexpected request '+url);
-},require:n=>n==='react'?hooks:n==='next/link'?{__esModule:true,default:'a'}:n==='./atelier-logo'?{AtelierLogo:()=>null}:n==='./atelier-bag.css'?{}:n.endsWith('/bag')?{readBag:()=>lines,editBag:async(_brand,id,quantity)=>{lines=quantity?lines.map(l=>l.variantId===id?{...l,quantity}:l):lines.filter(l=>l.variantId!==id);return lines;}}:n.endsWith('/checkout-contract')?{money}:n.endsWith('/product-contract')?productModule.exports:n.endsWith('/movement-style')?{}:require(n)});
+},require:n=>n==='react'?hooks:n==='next/link'?{__esModule:true,default:'a'}:n==='./atelier-logo'?{AtelierLogo:()=>null}:n==='./atelier-bag.css'?{}:n.endsWith('/bag')?{readBag:()=>lines,editBag:async(_brand,id,quantity)=>{lines=quantity?lines.map(l=>l.variantId===id?{...l,quantity}:l):lines.filter(l=>l.variantId!==id);return lines;}}:n.endsWith('/checkout-contract')?{money}:n.endsWith('/product-contract')?productModule.exports:n.endsWith('/movement-style')?{}:n.endsWith('/movement-arrow')?{MovementArrow:()=>null}:require(n)});
 const render=()=>{cursor=0;effects.length=0;tree=module.exports.AtelierHeader({brandId:'brand',name:'Marca',logo:'',announcement:'',navigation:[]});return tree;};
 const nodes=()=>{const found=[];const visit=x=>{if(Array.isArray(x))return x.forEach(visit);if(x&&typeof x==='object'){found.push(x);visit(x.props?.children);}};visit(tree);return found;};
 const button=label=>nodes().find(n=>n.type==='button'&&n.props?.['aria-label']===label);

@@ -6,6 +6,7 @@ import {readBag,editBag} from '../../../packages/own-storefront/bag';
 import {money,type CartQuote} from '../../../packages/own-storefront/checkout-contract';
 import {variantAttributesLabel} from '../../../packages/own-storefront/product-contract';
 import {movementImageStyle,type MovementImageLayout} from '../../../packages/own-storefront/movement-style';
+import {MovementArrow} from '../../../packages/own-storefront/movement-arrow';
 import './atelier-bag.css';
 
 export function AtelierProductImage({src,alt}:{src?:string;alt:string}){
@@ -94,12 +95,12 @@ function MovementVideoCard({video,motion}:{video:MovementVideo;motion:boolean}){
    <div className="movement-video-controls"><button type="button" disabled={!near||failed} onClick={togglePlay}>{playing?'Pausar':'Reproducir'}</button><button type="button" disabled={!near||failed} aria-pressed={!muted} onClick={toggleSound}>{muted?'Activar sonido':'Silenciar'}</button></div>
    {failed&&<p role="status" className="movement-video-message">No se pudo cargar este video.</p>}
    {blocked&&!failed&&<p role="status" className="movement-video-message">Pulsa Reproducir para ver el video.</p>}
-  </div>{video.title&&<h3>{video.title}</h3>}<div className="movement-video-links">{video.destination&&<Link className="movement-action" href={video.destination}>Comprar este look ↗</Link>}{video.socialUrl&&<a href={video.socialUrl} target="_blank" rel="noopener noreferrer">Ver reel ↗</a>}</div>
+  </div>{video.title&&<h3>{video.title}</h3>}<div className="movement-video-links">{video.destination&&<Link className="movement-action" href={video.destination}>Comprar este look <MovementArrow direction="up-right"/></Link>}{video.socialUrl&&<a href={video.socialUrl} target="_blank" rel="noopener noreferrer">Ver reel <MovementArrow direction="up-right"/></a>}</div>
  </article>;
 }
 
 export function AtelierVideos({videos,motion}:{videos:MovementVideo[];motion:boolean}){
  const rail=useRef<HTMLDivElement>(null);
  const scroll=(left:number)=>rail.current?.scrollBy({left,behavior:motion&&!rail.current?.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches?'smooth':'auto'});
- return <div className="movement-videos-wrapper"><p className="movement-sr-only" id="movement-video-help">Usa las flechas del teclado o desliza para explorar los videos.</p><div className="movement-video-navigation"><button type="button" aria-label="Videos anteriores" onClick={()=>scroll(-280)}>←</button><button type="button" aria-label="Videos siguientes" onClick={()=>scroll(280)}>→</button></div><div className="movement-video-grid" ref={rail} tabIndex={0} aria-label="Videos de la colección" aria-describedby="movement-video-help">{videos.map((video,i)=><MovementVideoCard key={video.source+'|'+i} video={video} motion={motion}/>)}</div></div>;
+ return <div className="movement-videos-wrapper"><p className="movement-sr-only" id="movement-video-help">Usa las flechas del teclado o desliza para explorar los videos.</p><div className="movement-video-navigation"><button type="button" aria-label="Videos anteriores" onClick={()=>scroll(-280)}><MovementArrow direction="left"/></button><button type="button" aria-label="Videos siguientes" onClick={()=>scroll(280)}><MovementArrow/></button></div><div className="movement-video-grid" ref={rail} tabIndex={0} aria-label="Videos de la colección" aria-describedby="movement-video-help">{videos.map((video,i)=><MovementVideoCard key={video.source+'|'+i} video={video} motion={motion}/>)}</div></div>;
 }

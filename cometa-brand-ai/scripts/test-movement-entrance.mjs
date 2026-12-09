@@ -30,6 +30,7 @@ const deps={
  './catalog':{CatalogCard:()=>null},'./catalog-contract':{defaultCatalog:()=>({})},
  './section-registry':{sectionId:s=>s.id||s.kind,sectionRegistry:{}},
  './movement-style':{movementDesignStyle:()=>undefined,movementImageLayout:()=>undefined,movementImageStyle:()=>undefined},
+ './movement-arrow':{MovementArrow:()=>null},
 };
 const module={exports:{}};
 vm.runInNewContext(compile('packages/own-storefront/movement-home.tsx'),{module,exports:module.exports,URL,Intl,Date,process:{env:{}},require:name=>{if(!(name in deps))throw Error(name);return deps[name];},fetch:()=>{throw Error('Unexpected network request');},localStorage:{getItem(){throw Error('Unexpected storage access');}}});
@@ -59,7 +60,7 @@ for(const preview of [false,true]){
 for(const preview of [false,true]) {
  const configured={...base,buttonLabels:{hero:'Hero heredado',wholesale:'Mayoreo heredado',newsletter:'Newsletter heredado'},sections:[section('hero',{title:'Hero',url:'/catalogo',buttonLabel:''}),section('wholesale',{title:'Mayoreo',url:'/catalogo',buttonLabel:''})]};
  const html=renderToStaticMarkup(element(MovementHome,{slug:'fixture',appearance:configured,products:[],mediaBase:'https://assets.test/',preview}));
- assert.match(html,/Explorar colección/);assert.match(html,/Conocer mayoreo/);
+ assert.match(html,/Explorar colección/);assert.match(html,/Conocer la regla/);
  assert.doesNotMatch(html,/Hero heredado|Mayoreo heredado/);
  const inherited=renderToStaticMarkup(element(MovementHome,{slug:'fixture',appearance:{...configured,sections:[section('hero',{url:'/catalogo'})]},products:[],mediaBase:'https://assets.test/',preview}));
  assert.match(inherited,/Hero heredado/);
@@ -140,7 +141,7 @@ function runObserver(reduced){
  const doc={defaultView:view,querySelectorAll:()=>nodes};
  const react={...React,useRef:()=>({current:{ownerDocument:doc}}),useEffect:effect=>{const cleanup=effect();cleanup?.();}};
  const controls={exports:{}};
- vm.runInNewContext(compile('apps/magenta-storefront/lib/atelier-controls.tsx'),{module:controls,exports:controls.exports,URL,require:name=>name==='react'?react:name==='next/link'?deps['next/link']:name==='./atelier-logo'?{AtelierLogo:()=>null}:name==='../../../packages/own-storefront/movement-style'?{}:name==='../../../packages/own-storefront/bag'?{}:name==='../../../packages/own-storefront/checkout-contract'?{}:require(name),fetch:()=>{throw Error('Unexpected network');},localStorage:{getItem(){throw Error('Unexpected storage');}}});
+ vm.runInNewContext(compile('apps/magenta-storefront/lib/atelier-controls.tsx'),{module:controls,exports:controls.exports,URL,require:name=>name==='react'?react:name==='next/link'?deps['next/link']:name==='./atelier-logo'?{AtelierLogo:()=>null}:name==='./atelier-bag.css'?{}:name==='../../../packages/own-storefront/movement-style'?{}:name==='../../../packages/own-storefront/movement-arrow'?{MovementArrow:()=>null}:name==='../../../packages/own-storefront/product-contract'?{}:name==='../../../packages/own-storefront/bag'?{}:name==='../../../packages/own-storefront/checkout-contract'?{}:require(name),fetch:()=>{throw Error('Unexpected network');},localStorage:{getItem(){throw Error('Unexpected storage');}}});
  controls.exports.AtelierMotion();return {observerCount,observed,disconnected,added};
 }
 assert.deepEqual(runObserver(false),{observerCount:1,observed:1,disconnected:1,added:['movement-revealed']});

@@ -2,7 +2,7 @@
 .movement-newsletter{position:relative;display:grid;grid-template-columns:1fr 1fr;width:min(880px,100%);max-height:min(720px,calc(100dvh - 40px));overflow:auto;background:#c90052;color:#fff;box-shadow:0 18px 60px #0005}
 .movement-newsletter-image,.movement-newsletter-empty{width:100%;height:100%;min-height:420px;object-fit:cover;background:#e7ded9}
 .movement-newsletter-copy{padding:clamp(28px,5vw,56px);display:flex;flex-direction:column;justify-content:center;gap:13px}
-.movement-newsletter-copy h2{font-family:'Magenta Movimiento',sans-serif;font-size:clamp(40px,5vw,64px);line-height:.93;text-transform:uppercase;margin:0;letter-spacing:-.02em}
+.movement-newsletter-copy h2{font-family:'Magenta Movimiento',sans-serif;font-size:clamp(40px,5vw,64px);font-weight:400;line-height:1.1;text-transform:uppercase;margin:0;letter-spacing:0}
 .movement-newsletter-copy p{margin:0;line-height:1.5}.movement-newsletter-kicker{font-size:10px;letter-spacing:.18em;font-weight:700}.movement-newsletter-copy form{display:grid;gap:10px}.movement-newsletter-copy form>label:first-child{font-weight:700;font-size:13px}
 .movement-newsletter-copy input[type=email]{min-width:0;width:100%;padding:14px;background:#fff;color:#151515;border:1px solid #fff;font:inherit}
 .movement-newsletter-copy form button[type=submit]{border:0;background:#fff;color:#181818;padding:14px;min-height:46px;text-align:left;font-weight:700;display:flex;justify-content:space-between;gap:10px}.movement-newsletter-copy form button:disabled{opacity:.65}

@@ -70,8 +70,9 @@ const desktop = [...banner,el('img','mag-photo-desktop')];
 const mobile = [...banner,el('img','mag-photo-mobile')];
 for (const width of [390, 1024]) {
   const gap = effective(productInfo, 'gap', width);
-  assert.match(gap ?? '', /^var\(--mp-gap,\s*20px\)$/);
-  for (const configured of ['8px', '48px']) assert.equal(gap.replace(/^var\(--mp-gap,\s*20px\)$/, configured), configured);
+  assert.match(gap ?? '', /^clamp\(10px,\s*var\(--mp-gap,\s*20px\),\s*18px\)$/);
+  // The approved compact layout bounds (rather than removes) the editor gap.
+  for (const [configured, expected] of [[8,10],[14,14],[48,18]]) assert.equal(Math.min(18,Math.max(10,configured)),expected);
   assert.notEqual(effective(desktop, 'display', width), width <= 650 ? 'block' : 'none');
   assert.equal(effective(mobile, 'display', width), width <= 650 ? 'block' : 'none');
   if (width <= 650) assert.equal(effective(desktop, 'display', width), 'none');

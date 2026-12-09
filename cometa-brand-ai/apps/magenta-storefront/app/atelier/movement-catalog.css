@@ -78,8 +78,13 @@
 .atelier-store .mc-view-product:focus-visible { outline:2px solid #cf0050; outline-offset:3px; }
 .atelier-store .mc-placeholder svg { color:#510d2d; }
 .atelier-store .mc-catalog { max-width:1280px; margin-inline:auto; padding-inline:clamp(20px,4vw,60px); }
-.atelier-store .mc-catalog .mc-banner h1 { font-family:'Magenta Movimiento',sans-serif; font-size:clamp(40px,5vw,64px); text-transform:uppercase; line-height:1.05; }
+.atelier-store .mc-catalog .mc-banner h1 { font-family:'Magenta Movimiento',sans-serif; font-weight:400; font-size:clamp(40px,5vw,64px); text-transform:uppercase; line-height:1.1; letter-spacing:0; }
+.atelier-store .mc-catalog .mc-banner:not(.mc-banner-with-image) { border-left:0; padding-left:0; }
 .atelier-store .mc-catalog .mc-banner:not(.mc-banner-with-image) .mc-banner-copy { padding-left:16px; border-left:4px solid #cf0050; }
+.atelier-store .mc-catalog .mc-swatches button { display:grid; place-items:center; flex:0 0 44px; width:44px; height:44px; min-height:44px; padding:8px; border:1px solid transparent; border-radius:50%; background:transparent; }
+.atelier-store .mc-catalog .mc-swatches button[aria-pressed=true] { border-color:var(--movement-accent); }
+.atelier-store .mc-catalog .mc-swatches button:focus-visible { outline:3px solid var(--movement-accent); outline-offset:2px; }
+.atelier-store .mc-catalog .mc-swatches button > span { width:26px; height:26px; border-radius:50%; overflow:hidden; }
 .atelier-store .mc-catalog .mc-browse-controls .mc-toolbar { padding:12px 0; border-block:1px solid #d9cfc8; }
 .atelier-store .mc-catalog .mc-search { max-width:none; }
 .atelier-store .mc-catalog .mc-grid:has(> .mc-card:only-child) { grid-template-columns:minmax(0,480px); }
