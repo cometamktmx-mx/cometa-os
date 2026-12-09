@@ -47,6 +47,19 @@ export function isAllowedMagentaPreviewTestRestoreBody(value: unknown, env: Reco
   return Object.keys(body).length === 1 && body.action === "restore";
 }
 
+// A separate, explicitly authorized setup surface; never enables shipping.
+export function isAllowedMagentaPreviewCarrierContextBody(value: unknown): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const body = value as Record<string, unknown>;
+  if (Object.keys(body).length !== 2 || !Object.hasOwn(body, "revision") || !Object.hasOwn(body, "context") || !Number.isSafeInteger(body.revision) || Number(body.revision) < 0 || Number(body.revision) >= 2147483647) return false;
+  if (!body.context || typeof body.context !== "object" || Array.isArray(body.context)) return false;
+  const context = body.context as Record<string, unknown>;
+  return Object.keys(context).length === 4 && ["locationId", "origin", "profiles", "packingMode"].every(key => Object.hasOwn(context, key))
+    && context.packingMode === "per-product" && typeof context.locationId === "string" && !!context.origin
+    && typeof context.origin === "object" && !Array.isArray(context.origin) && Array.isArray(context.profiles)
+    && context.profiles.length >= 1 && context.profiles.length <= 100;
+}
+
 const previewOrderId = (env: Record<string, string | undefined>): string | null => {
   const id = env.MAGENTA_PREVIEW_TEST_ORDER_ID;
   const at = strictUtcSeconds(env.MAGENTA_PREVIEW_TEST_ORDER_ACTIONS_EXPIRES_AT), now = Date.now();
@@ -74,6 +87,7 @@ export function isAllowedMagentaPreviewApi(pathname: string, method: string, que
   const exactBrand = query.getAll("brandSlug").length === 1 && query.get("brandSlug") === "magenta-preview"
     && !query.has("slug") && !query.has("brand_slug");
   const read = method === "GET" || method === "HEAD";
+  if (path === "/api/pos/online-store/carrier-context") return exactBrand && [...query].length === 1 && (read || method === "PUT");
   if (path === "/api/pos/online-store/operations" && method === "POST") {
     return exactBrand && [...query].length === 1 && previewOrderId(env) !== null;
   }

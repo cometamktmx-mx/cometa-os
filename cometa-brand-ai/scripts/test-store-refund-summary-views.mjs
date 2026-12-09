@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import ts from 'typescript';
 import {createRequire} from 'node:module';
 import {summarizeRefunds,unknownRefundSummary,refundMessages,formatRefundCents} from '../packages/own-storefront/refund-summary.ts';
+import {variantAttributesLabel} from '../packages/own-storefront/product-contract.ts';
 
 const require=createRequire(import.meta.url),React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
 function load(file,deps,jsx=false){
@@ -36,7 +37,7 @@ failure=false;authorized=false;calls=[];r=await checkout.GET(request());assert.e
 class ApiError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
 const context=async({brandSlug})=>{if(!authorized||brandSlug!=='magenta-preview')throw new ApiError(403,'DENIED','Denied');return {brand:{id:brand,slug:brandSlug},user:{userId:id,isAdmin:true},admin:{from:query,rpc:async(name,args)=>{calls.push({name,args});return {data:actionRow,error:null};}}}};
 const pos=load('src/app/api/pos/online-store/operations/route.ts',{
- '@/lib/pos/store-payments':{storePaymentState:async()=>{}},'@/lib/pos/order-presentation':{presentOrderItems:async(_c,items)=>items},
+ '@/lib/pos/carrier-context-access':{carrierContextEnabled:()=>false},'@/lib/pos/store-payments':{storePaymentState:async()=>{}},'@/lib/pos/order-presentation':{presentOrderItems:async(_c,items)=>items},
  '@/lib/pos/access':{requirePosOperationalAccess:context},'@/lib/pos/mutation-access':{requirePosMutationAccess:context},'@/lib/pos/product-web':{assertWebAdministrator:()=>{}},
  '@/lib/pos/staff-server':{getPosMode:async()=>'RETAIL',requireRetailPermission:async()=>{}},
  '@/lib/pos/server':{PosApiError:ApiError,getBrandSlugFromUrl:req=>new URL(req.url).searchParams.get('brandSlug'),uuidValue:x=>x,handlePosError:e=>Response.json({error:'safe'},{status:e.status??500})},
@@ -61,21 +62,29 @@ actionRow={...base};delete actionRow.tracking;r=await posPost();assert.equal(r.s
 const known=summarizeRefunds(refundRows,base.total_cents,base.currency),cases=[{summary:known,expected:/Reembolso confirmado/},{summary:summarizeRefunds({re_Pending:{amountCents:2000,currency:'MXN',status:'pending',eventCreated:10,confirmedEventCreated:null}},10000,'MXN'),expected:/Reembolso en proceso/},{summary:summarizeRefunds({re_Action:{amountCents:2000,currency:'MXN',status:'requires_action',eventCreated:10,confirmedEventCreated:null}},10000,'MXN'),expected:/Reembolso que requiere gestión/},{summary:summarizeRefunds({re_Full:{amountCents:10000,currency:'MXN',status:'succeeded',eventCreated:10,confirmedEventCreated:10}},10000,'MXN'),expected:/Reembolso confirmado/},{summary:unknownRefundSummary(),expected:/No se pudo confirmar/}];
 const jsx=require('react/jsx-runtime'),money=n=>String(n),orderDeps={'react':React,'react/jsx-runtime':jsx,'next/image':{__esModule:true,default:()=>null},
  '../../../../../../packages/own-storefront/order-presentation':{orderAmounts:()=>({products:10000,discount:0}),orderDate:()=>'',orderEventLabel:()=>'',orderFolio:()=>'',orderStateLabel:x=>x},
- '../../../../../../packages/own-storefront/checkout-contract':{money},'../../../../../../packages/own-storefront/refund-summary':{refundMessages,formatRefundCents}};
+ '../../../../../../packages/own-storefront/checkout-contract':{money},'../../../../../../packages/own-storefront/refund-summary':{refundMessages,formatRefundCents},'../../../../../../packages/own-storefront/product-contract':{variantAttributesLabel}};
 const detail=load('src/app/brand/[brandSlug]/pos/online-store/order-detail.tsx',orderDeps,true);
 for(const test of cases){const order={...base,refundSummary:test.summary};const html=renderToStaticMarkup(detail.OrderDetail({order,items:[],events:[],busy:false,tracking:'',setTracking:()=>{},act:async()=>{}}));assert.match(html,test.expected);if(test.summary.state==='known'&&test.summary.confirmedCents===10000)assert.doesNotMatch(html,/aún no confirmado/);}
 const withoutCancellation={...base,refund_required:false,refundSummary:unknownRefundSummary()};assert.match(renderToStaticMarkup(detail.OrderDetail({order:withoutCancellation,items:[],events:[],busy:false,tracking:'',setTracking:()=>{},act:async()=>{}})),/No se pudo consultar/);
 const legacy={...base};assert.match(renderToStaticMarkup(detail.OrderDetail({order:legacy,items:[],events:[],busy:false,tracking:'',setTracking:()=>{},act:async()=>{}})),/el reembolso requiere gestión con el proveedor/);
 for(const test of cases){let index=0;const hooks={useState:init=>{const i=index++;return [i===3?{...base,refundSummary:test.summary}:typeof init==='function'?init():init,()=>{}]},useEffect:()=>{},useRef:x=>({current:x})};
- const deps={'react':hooks,'react/jsx-runtime':jsx,'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({}),money},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./refund-summary':{refundMessages,formatRefundCents}};
+ const deps={'react':hooks,'react/jsx-runtime':jsx,'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({}),money},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./refund-summary':{refundMessages,formatRefundCents},'./product-contract':{variantAttributesLabel}};
 const component=load('packages/own-storefront/checkout.tsx',deps,true);const html=renderToStaticMarkup(component.Checkout({brandId:brand,orderId:id,preview:true}));assert.match(html,test.expected);if(test.summary.state==='known'&&test.summary.confirmedCents===10000)assert.doesNotMatch(html,/aún no confirmado/);}
 {
- let index=0;const order={...base,items:[{quantity:5,unit_cents:6500,snapshot:{name:'Modelo',variantName:'Cielo / M'}}],delivery_snapshot:{pickup:{address:'Dirección',hours:'Horario',instructions:'Indicaciones'}}};
+ let index=0;const order={...base,items:[{quantity:5,unit_cents:6500,snapshot:{name:'Modelo',variantName:'M ? Cielo',options:{talla:'M',color:'Cielo'}}}],delivery_snapshot:{pickup:{address:'Dirección',hours:'Horario',instructions:'Indicaciones'}}};
  const hooks={useState:init=>{const i=index++;return [i===3?order:typeof init==='function'?init():init,()=>{}]},useEffect:()=>{},useRef:x=>({current:x})};
- const deps={'react':hooks,'react/jsx-runtime':jsx,'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({}),money},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./refund-summary':{refundMessages,formatRefundCents}};
+ const deps={'react':hooks,'react/jsx-runtime':jsx,'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({}),money},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./refund-summary':{refundMessages,formatRefundCents},'./product-contract':{variantAttributesLabel}};
  const component=load('packages/own-storefront/checkout.tsx',deps,true),html=renderToStaticMarkup(component.Checkout({brandId:brand,orderId:id,preview:true})).replaceAll('<!-- -->','');
- assert.ok(html.includes('Modelo · Cielo / M · 5 · 6500'));assert.ok(html.includes('Dirección · Horario · Indicaciones'));
+ assert.ok(html.includes('Modelo · M · Cielo · 5 · 6500'));assert.ok(html.includes('Dirección · Horario · Indicaciones'));
  assert.ok(!html.includes('Modelo ? Cielo'));assert.ok(!html.includes('Dirección ? Horario'));
+}
+{
+ let index=0;const variant='33333333-3333-4333-8333-333333333333',product='44444444-4444-4444-8444-444444444444';
+ const line={productId:product,variantId:variant,quantity:5},quote={currency:'MXN',items:[{variantId:variant,name:'Modelo',variantName:'S ? BUBBLE GUM',unitCents:7500,available:true}],subtotalCents:37500,discountCents:0,shippingCents:0,totalCents:37500,blockers:[],ready:true};
+ const hooks={useState:init=>{const i=index++;return [i===0?[line]:i===1?quote:i===4?false:typeof init==='function'?init():init,()=>{}]},useEffect:()=>{},useRef:x=>({current:x})};
+ const deps={'react':hooks,'react/jsx-runtime':jsx,'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({}),money},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./refund-summary':{refundMessages,formatRefundCents},'./product-contract':{variantAttributesLabel}};
+ const component=load('packages/own-storefront/checkout.tsx',deps,true),html=renderToStaticMarkup(component.Checkout({brandId:brand,preview:true,bagOnly:true}));
+ assert.match(html,/S · BUBBLE GUM/);assert.doesNotMatch(html,/S \? BUBBLE GUM/);
 }
 console.log('PASS refund views: owner and brand scopes, absence/error unknown, no refund IDs, and partial/pending/full rendered in storefront and POS. Mocked DB and auth.');
 const gate=load('packages/own-storefront/refund-summary-server.ts',{'server-only':{}});

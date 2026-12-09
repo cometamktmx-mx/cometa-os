@@ -8,6 +8,7 @@ import { getBrandSlugFromUrl, handlePosError, PosApiError, uuidValue } from '@/l
 import { emptyStoreSettings, parseStoreSettings, StoreSettingsValidationError } from '../../../../../../packages/own-storefront/operations-contract';
 import { summarizeRefunds, unknownRefundSummary, type RefundSummary } from '../../../../../../packages/own-storefront/refund-summary';
 import { refundSummaryEnabled } from '../../../../../../packages/own-storefront/refund-summary-server';
+import { carrierContextEnabled } from '@/lib/pos/carrier-context-access';
 export const dynamic='force-dynamic';
 const reply=(value:unknown)=>Response.json(value,{headers:{'Cache-Control':'private, no-store'}});
 function failure(e:unknown){const r=handlePosError(e);r.headers.set('Cache-Control','private, no-store');return r;}
@@ -48,7 +49,7 @@ export async function GET(request:Request){try{const c=await context(request),qu
   if(!email){const result=await c.admin.auth.admin.getUserById(id);if(result.error||!result.data.user)throw new PosApiError(503,'POS_WEB_LOOKUP_FAILED','No se pudo consultar un responsable de esta marca.');email=result.data.user.email??null;const fullName:unknown=result.data.user.user_metadata?.full_name;if(!name&&typeof fullName==='string')name=fullName.trim();}
   return {id,name,email,role:members.data?.find(m=>m.user_id===id)?.access_role??'admin'};
  }));
- return reply({revision:settings.data?.revision??0,document:settings.data?.document??emptyStoreSettings(),locations:locations.data,products:products.data,recipients,recipientDetails,payment,domain:{url,status:url?'CONFIGURED_NOT_VERIFIED':'NOT_CONFIGURED'}});
+ return reply({revision:settings.data?.revision??0,document:settings.data?.document??emptyStoreSettings(),locations:locations.data,products:products.data,recipients,recipientDetails,payment,domain:{url,status:url?'CONFIGURED_NOT_VERIFIED':'NOT_CONFIGURED'},...(carrierContextEnabled(c.brand.slug)?{carrierContextAvailable:true}:{})});
  }catch(e){return failure(e);}}
 export async function POST(request:Request){try{const c=await context(request,true);const raw=await request.text();if(raw.length>65000)throw new PosApiError(400,'POS_VALIDATION_ERROR','Solicitud demasiado grande.');let value:unknown;try{value=JSON.parse(raw);}catch{throw new PosApiError(400,'POS_VALIDATION_ERROR','Solicitud inválida.');}if(!value||typeof value!=='object'||Array.isArray(value))throw new PosApiError(400,'POS_VALIDATION_ERROR','Solicitud inválida.');const b=value as Record<string,unknown>;let result,actionOrder:string|null=null;
  if(b.action==='settings'){

@@ -34,6 +34,9 @@ const html=render();for(const text of ['Nombre histórico','Referencia actual de
 assert.ok(render({...order,preparation_status:'READY'}).includes('Marcar como entregado'));assert.ok(!render({...order,status:'PENDING'}).includes('Preparar pedido'));
 assert.ok(render(order,{...item,snapshot:{name:'Histórico'}}).includes('No desglosados'));assert.equal(presentation.orderAmounts(order,[item]).discount,1000);
 assert.ok(render(order,{...item,snapshot:{...item.snapshot,sku:'SKU-HISTORICO',options:{Talla:'M'}},imageUrl:'https://example.test/snapshot.webp'}).includes('SKU-HISTORICO'));
+const structured=render(order,{...item,snapshot:{...item.snapshot,variantName:'S ? BUBBLE GUM',options:{talla:'S',color:'BUBBLE GUM'}}});assert.ok(structured.includes('S · BUBBLE GUM'));assert.ok(!structured.includes('S ? BUBBLE GUM'));
+const oldSnapshot=render(order,{...item,snapshot:{...item.snapshot,variantName:'S ? BUBBLE GUM'}});assert.ok(oldSnapshot.includes('S · BUBBLE GUM'));
+const naturalQuestion=render(order,{...item,snapshot:{...item.snapshot,variantName:'¿Qué ? Cómo?'}});assert.ok(naturalQuestion.includes('¿Qué ? Cómo?'));
 assert.ok(render(order,{...item,fallbackImageUrl:'https://example.test/current.webp'}).includes('Imagen actual'));
 const {StoreOperations}=load('src/app/brand/[brandSlug]/pos/online-store/operations.tsx');selected=id;
 const page=renderToStaticMarkup(React.createElement(StoreOperations,{ordersView:true}));assert.ok(page.includes('Volver a pedidos'));assert.ok(!page.includes('Apariencia'));assert.ok(!page.includes('Configuración de tienda'));

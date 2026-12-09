@@ -9,14 +9,14 @@ import { comuLoginHref, isComuBuyerPrivatePath } from "./lib/comu/auth-navigatio
 import { assertBetaBackend, betaPublicPath } from "./lib/pos/beta-policy";
 import { isClosedComuPurchaseRequest } from "./lib/comu/purchase-access";
 import { isMagentaLaunchPreview } from "./lib/comu/magenta-preview-isolation";
-import { isAllowedMagentaPreviewApi, isAllowedMagentaPreviewPage, isAllowedMagentaPreviewTestActivationBody, isAllowedMagentaPreviewTestOrderBody, isAllowedMagentaPreviewTestRestoreBody, isMagentaPreviewRuntimeConfigured } from "./lib/comu/magenta-preview-api";
+import { isAllowedMagentaPreviewApi, isAllowedMagentaPreviewPage, isAllowedMagentaPreviewTestActivationBody, isAllowedMagentaPreviewTestOrderBody, isAllowedMagentaPreviewTestRestoreBody, isAllowedMagentaPreviewCarrierContextBody, isMagentaPreviewRuntimeConfigured } from "./lib/comu/magenta-preview-api";
 
 // Inspect a clone without consuming the handler's body. Bound bytes while
 // reading, including requests without a trustworthy Content-Length.
-async function allowedPreviewMutationRequest(request: NextRequest, validate: (value: unknown) => boolean): Promise<boolean> {
+async function allowedPreviewMutationRequest(request: NextRequest, validate: (value: unknown) => boolean, maxBytes = 2048): Promise<boolean> {
   if (request.headers.get("origin") !== request.nextUrl.origin || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get("content-type") ?? "")) return false;
   const length = request.headers.get("content-length");
-  if (length !== null && (!/^\d+$/.test(length) || Number(length) > 2048)) return false;
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) return false;
   try {
     const body = request.clone().body;
     if (!body) return false;
@@ -26,7 +26,7 @@ async function allowedPreviewMutationRequest(request: NextRequest, validate: (va
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > 2048) { void reader.cancel(); return false; }
+      if (size > maxBytes) { void reader.cancel(); return false; }
       chunks.push(value);
     }
     const bytes = new Uint8Array(size); let offset = 0;
@@ -211,6 +211,9 @@ export async function proxy(request: NextRequest) {
     }
     if (pathname.replace(/\/+$/, "") === "/api/pos/online-store/payments" && request.method === "POST" && !(await allowedPreviewMutationRequest(request, value => isAllowedMagentaPreviewTestActivationBody(value) || isAllowedMagentaPreviewTestRestoreBody(value)))) {
       return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_PAYMENT_DENIED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+    if (pathname.replace(/\/+$/, "") === "/api/pos/online-store/carrier-context" && request.method === "PUT" && !(await allowedPreviewMutationRequest(request, isAllowedMagentaPreviewCarrierContextBody, 65000))) {
+      return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_CARRIER_CONTEXT_DENIED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
     }
     // Logout requires the same origin before reaching the existing
     // own-session handler; other deployments retain their behavior.

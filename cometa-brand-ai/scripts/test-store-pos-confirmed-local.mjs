@@ -200,6 +200,18 @@ try{
  else assert.match(parallel[0].reason.message,/STORE_CONFIRMED_CHECKOUT_REQUIRED/);
  assert.equal(await sql(`select count(*) from store_orders where attempt_id='${raceAttempt}'`),'1');
  assert.equal(await sql(`select count(*) from store_order_inventory_effects where order_id='${parallel[1].value.id}' and effect='RESERVE'`),'2');
+ // Two independent tabs with different attempt ids may race for one owner.
+ // The database must serialize them and reserve exactly one order.
+ const twoTabOwner='8'.repeat(64),twoTabAttempts=[randomUUID(),randomUUID()];
+ const twoTabRates=await Promise.all(twoTabAttempts.map(()=>json(`select store_shipping_quote_register_v1('fixture-a','${twoTabOwner}','${hash}','PICKUP',null,'[]'::jsonb)`)));
+ const twoTabQuotes=await Promise.all(twoTabRates.map(r=>json(`select store_quote_confirm_v1('fixture-a','${twoTabOwner}',${j(l)},${j(contact)},'PICKUP','STRIPE','${hash}','${r[0].id}')`)));
+ const twoTabs=await Promise.allSettled(twoTabAttempts.map((id,i)=>json(`select to_jsonb(store_order_create_confirmed_v1('fixture-a','${twoTabOwner}','${id}',${j(l)},${j(contact)},'PICKUP','STRIPE','${hash}','${twoTabRates[i][0].id}','${twoTabQuotes[i].fingerprint}'))`)));
+ assert.equal(twoTabs.filter(r=>r.status==='fulfilled').length,1);
+ assert.match(twoTabs.find(r=>r.status==='rejected').reason.message,/STORE_PENDING_EXISTS/);
+ const winner=twoTabs.find(r=>r.status==='fulfilled').value;
+ assert.equal(await sql(`select count(*) from store_orders where owner_hash='${twoTabOwner}' and status='PENDING'`),'1');
+ assert.equal(await sql(`select count(*) from store_order_inventory_effects where order_id='${winner.id}' and effect='RESERVE'`),'2');
+ assert.equal(await sql(`select sum(quantity) from store_order_inventory_effects where order_id='${winner.id}' and effect='RESERVE'`),'50');
  const expired=randomUUID();
  await sql(`insert into store_shipping_quotes select '${expired}',brand_id,owner_hash,request_hash,location_id,currency,amount_cents,provider,provider_reference,now()-interval '20 minutes',now()-interval '1 second',quote_metadata from store_shipping_quotes where id='${shipRate}'`);
  await assert.rejects(()=>sql(`select store_quote_confirm_v1('fixture-a','${shipOwner}',${j(l)},${j(contact)},'SHIPPING','STRIPE','${shipHash}','${expired}')`),/STORE_SHIPPING_REQUIRED/);

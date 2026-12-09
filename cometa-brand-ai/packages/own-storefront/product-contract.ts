@@ -29,6 +29,24 @@ export function variantOtherOptions(variant: PublicVariant): string {
   return Object.entries(variant.options ?? {}).filter(([key, value]) => !sizeKeys.has(key.trim().toLowerCase()) && !colorKeys.has(key.trim().toLowerCase()) && typeof value === "string" && value.trim())
     .map(([key, value]) => `${key}: ${value.trim()}`).join(" · ");
 }
+/** Present only recorded attributes; older snapshots keep their original name. */
+export function variantAttributesLabel(options: unknown, fallback: unknown): string {
+  // Some POS names contain the literal separator " ? " after a size.
+  // Normalize only that recognized presentation pattern, leaving other
+  // question marks and the stored historical name untouched.
+  const original = typeof fallback === "string" ? fallback.replace(/^((?:[2-9]?X{0,3}[SL]|M|\d{1,3}|ÚNICA|UNICA)) \? (?=\S)/iu, "$1 · ") : "";
+  if (!options || typeof options !== "object" || Array.isArray(options)) return original;
+  const entries = Object.entries(options).flatMap(([key, value]) => {
+    const text = typeof value === "string" ? value.trim() : typeof value === "number" && Number.isFinite(value) ? String(value) : "";
+    return key.trim() && text ? [[key.trim(), text] as const] : [];
+  });
+  const size = entries.find(([key]) => sizeKeys.has(key.toLowerCase()))?.[1] ?? "";
+  const color = entries.find(([key]) => colorKeys.has(key.toLowerCase()))?.[1] ?? "";
+  const other = entries.filter(([key]) => !sizeKeys.has(key.toLowerCase()) && !colorKeys.has(key.toLowerCase())).map(([key, value]) => `${key}: ${value}`).join(" · ");
+  if (!size && !other) return original;
+  return [size, color, other].filter(Boolean).join(" · ");
+}
+export function variantDisplayName(variant: PublicVariant): string { return variantAttributesLabel(variant.options, variant.name); }
 export function variantsForColor(p: PublicProduct, colorId: string): PublicVariant[] {
   const color = p.content.colors.find(c => c.id === colorId);
   if (!color && p.content.colors.length) return [];
