@@ -2,6 +2,8 @@
 
 **No aprobado ni ejecutable todavía.** Este documento sustituye los estados históricos del paquete anterior cuando difieran. La autorización actual solo cubre pruebas y Preview; no autoriza merge, producción, cobro ni reembolso LIVE. La versión exacta del artefacto productivo y el conjunto definitivo de migraciones se fijarán tras la revisión y el cotejo del ledger y esquema reales. No ejecutar `db push` general.
 
+**Actualización de revisión:** las candidatas y compensatorias de SQL están deliberadamente bloqueadas y fuera de `supabase/migrations`; no están listas para aprobar ni ejecutar. La M10 global de la lista histórica afecta a otras marcas y no se propone aplicarla tal cual. La alternativa aislada, sus pruebas sintéticas y los bloqueos de identidad, concurrencia, privilegios, dependencias y reversión están en `../../supabase/production-candidates/m10_aislado_revision.md`. Las otras candidatas y sus dependencias figuran en `borrador-sql-productivo-20261209.md`. El retiro de los recursos temporales TEST ya se comprobó según la bitácora; no se debe repetir esa limpieza. La cuenta Skydropx de Pau se aportará por ella y su existencia o conexión aún no se ha confirmado. El detalle operativo posterior de este documento debe leerse con esas correcciones; permanecen pendientes la cotización sandbox auténtica, la inspección visual autenticada y el ensayo de respaldo y restauración.
+
 ## Destinos y etapas propuestas
 
 | Destino | Cambio concreto propuesto, sujeto a aprobación |
