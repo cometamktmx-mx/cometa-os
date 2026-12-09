@@ -1,5 +1,6 @@
 
 import './atelier/magenta.css';
+import '../../../packages/own-storefront/movement-fonts.css';
 import './atelier/atelier.css';
 import './atelier/commerce.css';
 import './atelier/atelier-v4.css';

@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 
 // Use the storefront styles unchanged inside the isolated appearance iframe.
 const previewStyles = [
+  "packages/own-storefront/movement-fonts.css",
   "apps/magenta-storefront/app/atelier/magenta.css",
   "apps/magenta-storefront/app/atelier/atelier.css",
   "apps/magenta-storefront/app/atelier/commerce.css",

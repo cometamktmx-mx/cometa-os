@@ -3,13 +3,16 @@ import { useEffect, useRef, useState } from "react";
 import { readBag, editBag, emptyBag, beginBagCheckout, bindBagCheckoutOrder, boundBagCheckoutOrder, finishPaidBag, finishClosedBagAttempt, type BagLine } from "./bag";
 import { emptyContact, money, type CartQuote, type Contact } from "./checkout-contract";
 import type { Appearance } from "./contract";
-import {orderStatusLabels,type StoreSettings} from './operations-contract';
+import {type StoreSettings} from './operations-contract';
 import {ShippingOptions,type ShippingOption} from "./shipping-options";
-import {formatRefundCents,refundMessages,type RefundSummary} from "./refund-summary";
 import { variantAttributesLabel } from "./product-contract";
-type Order = { id: string; status: string; total_cents: number; subtotal_cents: number; shipping_cents: number; currency: string; expires_at: string;payment_method?:string;delivery_method?:string;preparation_status?:string;delivery_status?:string;tracking?:string;refund_required?:boolean;refundSummary?:RefundSummary;items?:{quantity:number;unit_cents:number;snapshot:{name:string;variantName:string;options?:unknown}}[];delivery_snapshot?:{pickup?:{address?:string;hours?:string;instructions?:string}} };
-const states: Record<string, string> = { PENDING: "Pago pendiente", PAID: "Pago confirmado", EXPIRED: "Intento vencido", CANCELLED: "Intento cancelado", PAYMENT_REVIEW: "Pago recibido en revisión" };
+import { OrderSummary, OrderPhoto, type CustomerOrder, type OrderMedia } from './order-summary';
+type Order = CustomerOrder;
 class CheckoutApiError extends Error { constructor(message:string,readonly code:unknown){super(message);} }
+function bagVariantLabel(variant:{options:Record<string,string>;colorName?:string}|undefined,fallback:string){
+  const label=variantAttributesLabel(variant?.options,fallback),color=variant?.colorName?.trim();
+  return color&&!label.split(' · ').some(part=>part.trim().toLocaleLowerCase()===color.toLocaleLowerCase())?[color,label].filter(Boolean).join(' · '):label;
+}
 async function post(body: unknown, signal?: AbortSignal, shipping=false) {
   const r = await fetch(shipping?"/api/checkout/shipping-quotes":"/api/checkout", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store", signal });
   const data = await r.json();if (!r.ok) throw new CheckoutApiError(data.error || "No se pudo consultar tu compra.",data.code);return data;
@@ -29,6 +32,9 @@ export function Checkout({ brandId, orderId = "", bagOnly = false, presentation,
   const [shippingOptions,setShippingOptions]=useState<(ShippingOption&{expiresAt:string})[]>([]),[selectedShipping,setSelectedShipping]=useState<string|null>(null);
   const [shippingStatus,setShippingStatus]=useState<"idle"|"loading"|"ready"|"error">("idle");
   const [confirmEmpty,setConfirmEmpty]=useState(false);
+  const [media,setMedia]=useState<OrderMedia>({});
+  const [variantDetails,setVariantDetails]=useState<Record<string,{options:Record<string,string>;colorName?:string}>>({});
+  const mediaLines = JSON.stringify(order?.items?.length ? order.items.map(item=>({productId:item.product_id,variantId:item.variant_id})) : lines.map(line=>({productId:line.productId,variantId:line.variantId})));
   const clearQuote=()=>{setQuote(null);setShippingOptions([]);setSelectedShipping(null);setShippingStatus("idle");};
   useEffect(() => {
     if (preview) return;
@@ -59,6 +65,13 @@ export function Checkout({ brandId, orderId = "", bagOnly = false, presentation,
       finally { if (!abort.signal.aborted) setLoading(false); }
     };void init();return () => abort.abort();
   }, [brandId, orderId, preview]);
+  useEffect(()=>{
+    if(preview || mediaLines === '[]') { setMedia({}); setVariantDetails({}); return; }
+    const abort = new AbortController();
+    void fetch('/api/bolsa/media',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({lines:JSON.parse(mediaLines)}),signal:abort.signal,cache:'no-store'})
+      .then(r=>r.ok?r.json():null).then(data=>{if(!abort.signal.aborted){setMedia(data?.images ?? {});setVariantDetails(data?.variants ?? {});}}).catch(()=>{if(!abort.signal.aborted){setMedia({});setVariantDetails({});}});
+    return()=>abort.abort();
+  },[mediaLines,preview]);
   const change = async (variant: string, quantity: number) => {
     const version = ++sequence.current;clearQuote();setError("");
     try { const next = await editBag(brandId, variant, quantity);if (version !== sequence.current) return;setLines(next);if (!next.length) return;const q = await post({ action: "quote", lines: next });if (version === sequence.current) setQuote(q); }
@@ -104,40 +117,34 @@ export function Checkout({ brandId, orderId = "", bagOnly = false, presentation,
     try { const r = await fetch("/api/checkout?order=" + order.id, { cache: "no-store" });const d = await r.json();if (!r.ok || !d.order || d.order.id !== order.id) throw Error("No se pudo actualizar el pedido.");setOrder(d.order);if(d.order.status === "PAID") await reconcilePaidBag(brandId, order.id, setNotice);if (["CANCELLED", "EXPIRED"].includes(d.order.status)) await finishClosedBagAttempt(brandId, order.id).catch(() => undefined); }
     catch (e) { setError(e instanceof Error ? e.message : "Intenta nuevamente."); }finally { setBusy(false); }
   };
-  const labels: Record<keyof Contact, string> = { name: "Nombre completo", email: "Correo electrónico", phone: "Teléfono de entrega", line1: "Calle y número", line2: "Departamento / referencias (opional)", district:"Colonia", city: "Ciudad", state: "Estado", postalCode: "Código postal", country: "País · código de dos letras" };
+  const labels: Record<keyof Contact, string> = { name: "Nombre completo", email: "Correo electrónico", phone: "Teléfono", line1: "Calle y número", line2: "Departamento / referencias (opional)", district:"Colonia", city: "Ciudad", state: "Estado", postalCode: "Código postal", country: "País" };
   const price = (n: number | null | undefined) => n == null ? "Por determinar" : money(n, quote?.currency ?? order?.currency ?? "MXN");
-  return <section className="m6-checkout"><nav><a href="/catalogo">← Seguir explorando</a><span>01 Bolsa · 02 Entrega · 03 Pago</span></nav>
-    <header><small>TU SELECCIÓN</small><h1>{orderId ? "Tu pedido" : bagOnly ? (presentation?.title || "Mi bolsa") : "Un paso más cerca"}</h1><p>{orderId ? "El estado se confirma con el proveedor, nunca por el enlace de regreso." : (presentation?.description || "Revisaremos tu selección y el envío antes de abrir el pago seguro.")}</p></header>
+  return <section className="m6-checkout"><nav><a href="/catalogo">← Seguir explorando</a>{!orderId && <ol className="m6-checkout-steps" aria-label="Etapas de compra"><li aria-current={bagOnly ? 'step' : undefined}>Bolsa</li><li aria-current={!bagOnly ? 'step' : undefined}>Entrega</li><li>Pago</li></ol>}</nav>
+    {!orderId && <header><small>TU SELECCIÓN</small><h1>{bagOnly ? (presentation?.title || "Mi bolsa") : "Ya casi es tuyo"}</h1><p>{presentation?.description || "Revisa tu selección y elige cómo recibirla."}</p></header>}
     {loading && <p role="status">Recuperando tu selección…</p>}{error && <div className="m6-message" role="alert">{error}</div>}{notice && <p role="status">{notice}</p>}
-    {order && <section className="m6-order"><small>FOLIO {order.id.slice(0, 8).toUpperCase()}</small><h2>{states[order.status] ?? "Estado por verificar"}</h2><p>{money(order.total_cents, order.currency)}</p>
-      <p>{orderStatusLabels[order.delivery_method??'']} · Preparación: {orderStatusLabels[order.preparation_status??'NEW']} · Entrega: {orderStatusLabels[order.delivery_status??'PENDING']}</p>{order.tracking&&<p>Guía: {order.tracking}</p>}{order.refundSummary?(order.refund_required||['PAID','PAYMENT_REVIEW'].includes(order.status))&&refundMessages(order.refundSummary,order.refund_required===true,order.total_cents,n=>formatRefundCents(n,order.currency)).map(message=><p role="status" key={message}>{message}</p>):order.refund_required&&<p>Pedido cancelado. El reembolso está pendiente de gestión; no se ha confirmado una devolución de dinero.</p>}
-      {order.items?.map((item,i)=><p key={i}>{item.snapshot.name} · {variantAttributesLabel(item.snapshot.options,item.snapshot.variantName)} · {item.quantity} · {money(item.unit_cents,order.currency)}</p>)}{order.delivery_snapshot?.pickup&&<p>{order.delivery_snapshot.pickup.address} · {order.delivery_snapshot.pickup.hours} · {order.delivery_snapshot.pickup.instructions}</p>}
-      {order.status === "PAYMENT_REVIEW" && <p>No se confirmó una venta con inventario disponible. No se ha emitido un reembolso automático.</p>}
-      {order.status === "PENDING" && <><p>Tu compra todavía no está pagada. Puedes recuperar el intento sin duplicarlo. Reserva hasta {new Date(order.expires_at).toLocaleString()}.</p><button disabled={busy} onClick={() => action("resume")}>{order.payment_method==='WHATSAPP'?'Abrir WhatsApp con folio':'Reanudar pago'}</button><button className="m6-secondary" disabled={busy} onClick={() => action("cancel")}>Cancelar intento pendiente</button></>}
-      <button className="m6-secondary" disabled={busy} onClick={refresh}>Actualizar estado</button><a href={"/pedido/" + order.id}>Ver confirmación</a>
-    </section>}
+    {order && <OrderSummary order={order} media={media} busy={busy} onRefresh={refresh} onResume={()=>void action('resume')} onCancel={()=>void action('cancel')}/>}
     {!loading && !orderId && (!lines.length ? <section className="m6-empty"><h2>{presentation?.emptyText || "Tu bolsa está esperando una nueva historia."}</h2><a href="/catalogo">Explorar la colección →</a></section> : <div className="m6-columns"><div>
-      <section className="m6-card"><h2>Tu selección</h2>{lines.map(l => { const item = quote?.items.find(i => i.variantId === l.variantId);return <article className="m6-line" key={l.variantId}><div><a href={"/productos/" + l.productId + "?variant=" + l.variantId}>{item?.name ?? "Producto por revisar"}</a><small>{item ? variantAttributesLabel(undefined,item.variantName) : "Validando variante"}</small>{item && quote && <span>{money(item.unitCents, quote.currency)} por unidad</span>}{item && item.available !== true && <small>{item.available === null ? "Disponibilidad por confirmar" : "Sin existencias suficientes"}</small>}</div><label>Cantidad<input aria-label={"Cantidad " + (item?.name ?? "producto")} type="number" min="1" max="99" value={l.quantity} disabled={busy} onChange={e => { const n = Number(e.target.value);if (Number.isInteger(n) && n >= 1 && n <= 99) void change(l.variantId, n); }} /></label><button disabled={busy} className="m6-remove" aria-label={"Eliminar " + (item?.name ?? "producto")} onClick={() => change(l.variantId, 0)}>Eliminar</button></article>;})}
+      <section className="m6-card"><h2>Tu selección</h2>{lines.map(l => { const item = quote?.items.find(i => i.variantId === l.variantId), image=media[l.variantId];return <article className="m6-line" key={l.variantId}><span className="m6-line-media"><OrderPhoto key={image?.url} image={image}/></span><div><a href={"/productos/" + l.productId + "?variant=" + l.variantId}>{item?.name ?? "Producto por revisar"}</a><small>{item ? bagVariantLabel(variantDetails[l.variantId],item.variantName) : "Validando variante"}</small>{item && quote && <span>{money(item.unitCents, quote.currency)} por unidad</span>}{item && item.available !== true && <small>{item.available === null ? "Disponibilidad por confirmar" : "Sin existencias suficientes"}</small>}</div><label>Cantidad<input aria-label={"Cantidad " + (item?.name ?? "producto")} type="number" min="1" max="99" value={l.quantity} disabled={busy} onChange={e => { const n = Number(e.target.value);if (Number.isInteger(n) && n >= 1 && n <= 99) void change(l.variantId, n); }} /></label><button disabled={busy} className="m6-remove" aria-label={"Eliminar " + (item?.name ?? "producto")} onClick={() => change(l.variantId, 0)}>Eliminar</button></article>;})}
         {!confirmEmpty ? <button className="m6-secondary" type="button" disabled={busy} onClick={() => setConfirmEmpty(true)}>Vaciar bolsa</button> : <div role="group" aria-label="Confirmar vaciado de bolsa"><p>¿Quieres quitar todos los productos de tu bolsa? Esto no cancela pedidos ni pagos en curso.</p><button type="button" disabled={busy} onClick={() => {if(busyRef.current)return;busyRef.current=true;const version = ++sequence.current;setBusy(true);void emptyBag(brandId).then(result => {if(version!==sequence.current)return;setLines([]);clearQuote();setConfirmEmpty(false);setNotice(result.persisted ? "Tu bolsa está vacía." : "Tu bolsa está vacía solo en esta pestaña.");}).catch(() => setError("No se pudo vaciar la bolsa.")).finally(() => {busyRef.current=false;setBusy(false);});}}>Sí, vaciar bolsa</button><button className="m6-secondary" type="button" disabled={busy} onClick={() => setConfirmEmpty(false)}>Conservar bolsa</button></div>}
       </section>
       {!bagOnly && <form className="m6-card" onSubmit={e => { e.preventDefault();void action("quote"); }}>
-        <h2>Entrega y pago</h2>
-        <label>Entrega<select value={delivery} disabled={busy} onChange={e=>{++sequence.current;clearQuote();setDelivery(e.target.value);if(e.target.value==="PICKUP"){const next={...contact};delete next.district;setContact(next);}}}>
+        <h2>Entrega</h2>
+        <label>Tipo de entrega<select value={delivery} disabled={busy} onChange={e=>{++sequence.current;clearQuote();setDelivery(e.target.value);if(e.target.value==="PICKUP")setContact({...emptyContact(),name:contact.name,email:contact.email,phone:contact.phone});}}>
           {settings?.shipping.enabled&&<option value="SHIPPING" disabled={shippingQuoteRequired&&!carrierAvailable}>{carrierAvailable?"Envío · consultar opciones":shippingQuoteRequired?"Envío · no disponible":`Envío · ${settings.shipping.minDays}–${settings.shipping.maxDays} días`}</option>}
           {settings?.pickup.enabled&&<option value="PICKUP">Recolección</option>}
         </select></label>
         {delivery==='PICKUP'&&settings&&<p>{settings.pickup.address} · {settings.pickup.hours}<br/>{settings.pickup.instructions}</p>}
         <label>Método<select value={method} disabled={busy} onChange={e=>{++sequence.current;clearQuote();setMethod(e.target.value);}}>{settings?.payments.stripe&&<option value="STRIPE" disabled={!payment.ready}>Tarjeta{payment.mode==='test'?' · Stripe test':''}</option>}</select></label>
         {settings?.payments.stripe&&!payment.ready&&<p role="status">{payment.message}</p>}
-        <p>Confirma tus datos de contacto y dirección. Se conservarán en tu pedido.</p>
-        <div className="m6-fields">{(Object.keys(labels) as (keyof Contact)[]).filter(k=>k!=="district"||(delivery==="SHIPPING"&&carrierAvailable)).map(k => <label key={k}>{labels[k]}<input required={k !== "line2"} maxLength={k === "country" ? 2 : k==="district"?160:200} type={k === "email" ? "email" : k === "phone" ? "tel" : "text"} value={contact[k]??""} disabled={busy} onChange={e => { ++sequence.current;clearQuote();setContact({ ...contact, [k]: k === "country" ? e.target.value.toUpperCase() : e.target.value }); }} /></label>)}</div>
+        <h2>Tus datos</h2><p>{delivery==='PICKUP' ? 'Necesitamos estos datos para tu pedido.' : 'Completa tus datos de contacto y dirección de entrega.'}</p>
+        <div className="m6-fields">{(Object.keys(labels) as (keyof Contact)[]).filter(k=>delivery==='PICKUP' ? ['name','email','phone'].includes(k) : k!=="district"||carrierAvailable).map(k => <label key={k}>{labels[k]}{k==='country' ? <select required value={contact.country} disabled={busy} onChange={e=>{++sequence.current;clearQuote();setContact({...contact,country:e.target.value});}}><option value="">Selecciona país</option>{settings?.shipping.country && <option value={settings.shipping.country}>{new Intl.DisplayNames(['es'],{type:'region'}).of(settings.shipping.country) || settings.shipping.country}</option>}</select> : <input required={k !== "line2"} maxLength={k==="district"?160:200} type={k === "email" ? "email" : k === "phone" ? "tel" : "text"} value={contact[k]??""} disabled={busy} onChange={e => { ++sequence.current;clearQuote();setContact({ ...contact, [k]: e.target.value }); }} />}</label>)}</div>
         {carrierAvailable&&delivery==="SHIPPING"&&<ShippingOptions status={shippingStatus} options={shippingOptions} selectedId={selectedShipping} onSelect={id=>{++sequence.current;setQuote(null);setSelectedShipping(id);}}/>}
         <button disabled={busy}>{busy ? "Consultando…" : "Revisar precios y entrega"}</button>
       </form>}
-    </div><aside className="m6-card m6-summary"><small>EL RESUMEN</small><h2>{presentation?.summaryTitle || "Tu próxima selección"}</h2><dl><div><dt>Productos</dt><dd>{price(quote ? quote.subtotalCents + (quote.discountCents ?? 0) : null)}</dd></div><div><dt>Descuentos</dt><dd>{price(quote?.discountCents)}</dd></div><div><dt>Envío</dt><dd>{price(quote?.shippingCents)}</dd></div><div className="m6-total"><dt>Total</dt><dd>{price(quote?.totalCents)}</dd></div></dl>
+    </div><aside className="m6-card m6-summary"><small>EL RESUMEN</small><h2>{presentation?.summaryTitle || "Tu próxima selección"}</h2><dl><div><dt>Productos{quote && quote.discountCents === null ? ' (precio final)' : ''}</dt><dd>{price(quote ? quote.subtotalCents + (quote.discountCents ?? 0) : null)}</dd></div><div><dt>Descuentos</dt><dd>{price(quote?.discountCents)}</dd></div><div><dt>{delivery==='PICKUP'&&!bagOnly?'Recolección':'Entrega'}</dt><dd>{price(quote?.shippingCents)}</dd></div><div className="m6-total"><dt>Total</dt><dd>{price(quote?.totalCents)}</dd></div></dl>
       {quote?.blockers.map(b => <p className="m6-blocker" key={b}>{b}</p>)}
       {bagOnly ? <a className="m6-button" href="/checkout">{presentation?.continueText || "Continuar con entrega →"}</a> : <button disabled={busy || (method==='STRIPE'&&!payment.ready) || !quote?.ready || (confirmedCheckout&&!quote?.fingerprint) || !!order && order.status === "PENDING"} onClick={() => action("pay")}>{busy ? "Preparando…" : payment.mode==='test'?'Ir al pago de prueba →':'Ir al pago seguro →'}</button>}
-      <p className="m6-fine">Los precios y existencias se validan en servidor. No se cobrará un envío indeterminado.</p>
+      <p className="m6-fine">El precio y la entrega se confirman antes de continuar al pago seguro.</p>
     </aside></div>)}
   </section>;
 }

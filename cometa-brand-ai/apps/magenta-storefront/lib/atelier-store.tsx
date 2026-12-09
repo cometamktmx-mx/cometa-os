@@ -5,6 +5,7 @@ import {type HomeData} from '../../../packages/own-storefront/contract';
 import {type CatalogResult} from '../../../packages/own-storefront/catalog-contract';
 import type {StoreSettings} from '../../../packages/own-storefront/operations-contract';
 import {publicStore} from './public-store';
+import {addGeneralImages} from '../../../src/lib/pos/storefront-general-images';
 
 export async function AtelierStore(props:HomeData&{children?:ReactNode;footerContent?:ReactNode}){
  const store=publicStore();if(!store)return <p>Esta tienda no está disponible.</p>;
@@ -17,6 +18,9 @@ export async function AtelierStore(props:HomeData&{children?:ReactNode;footerCon
  ]);
  if(context.error||!context.data?.brandId)throw Error('No se pudo consultar la tienda.');
  const s:StoreSettings|null=settings.error?null:settings.data;
- const catalogProducts:CatalogResult['products']=catalog?.error?[]:catalog?.data?.products??[];
+ const publicProducts:CatalogResult['products']=catalog?.error?[]:catalog?.data?.products??[];
+ // Optional editorial imagery must not prevent the published store shell from
+ // rendering; on lookup failure retain only cards from the public projection.
+ const catalogProducts=await addGeneralImages(publicProducts,store.slug,ids=>store.client.rpc('brand_storefront_general_images_v1',{p_brand_slug:store.slug,p_ids:ids,p_media_base:props.mediaBase})).catch(()=>publicProducts.map(product=>({...product,generalImage:null})));
  return <MovementHome {...props} slug={store.slug} brandId={context.data.brandId} settings={s} catalogProducts={catalogProducts} testPreview={content.testPreview}/>;
 }

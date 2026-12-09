@@ -26,7 +26,7 @@ function fixture({initialOrder=null,serverStatus='PENDING',postResult,preview=fa
   }
   orderRows.push(url);return {ok:true,json:async()=>({order:url.includes('?order=')?responseOrder(serverStatus):null})};
  };
- const deps={'react':hooks,'react/jsx-runtime':jsx,'./bag':bag,'./checkout-contract':{emptyContact:()=>({}),money:n=>String(n)},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./refund-summary':{refundMessages:()=>[],formatRefundCents:()=>''},'./product-contract':{variantAttributesLabel:(_options,fallback)=>fallback}};
+ const deps={'react':hooks,'react/jsx-runtime':jsx,'./bag':bag,'./checkout-contract':{emptyContact:()=>({}),money:n=>String(n)},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./refund-summary':{refundMessages:()=>[],formatRefundCents:()=>''},'./product-contract':{variantAttributesLabel:(_options,fallback)=>fallback},'./order-summary':{OrderSummary:'mock-order-summary'}};
  vm.runInNewContext(code,{module:fixtureModule,exports:fixtureModule.exports,require:name=>{assert.ok(name in deps,name);return deps[name];},fetch,AbortController,URL,Date,Error,console,TextEncoder,
   crypto:{subtle:{digest:async()=>new Uint8Array(32).buffer}},window:{location:{assign:url=>calls.push(['navigate',url])}}},{filename:'checkout.tsx'});
  const rendered=fixtureModule.exports.Checkout({brandId:brand,orderId:initialOrder?.id??'',preview});return {rendered,effects,calls,initDone,orderRows,setters};
@@ -45,7 +45,7 @@ for(const status of ['PENDING','PAYMENT_REVIEW','CANCELLED']){
 }
 {
  const f=fixture({initialOrder:responseOrder('PENDING'),serverStatus:'PAID'});
- const button=find(f.rendered,x=>x.type==='button'&&x.props.children==='Actualizar estado');assert.ok(button);await button.props.onClick();
+ const view=find(f.rendered,x=>x.type==='mock-order-summary');assert.ok(view);await view.props.onRefresh();
  assert.deepEqual(f.calls.filter(x=>Array.isArray(x)&&x[0]==='finish'),[['finish',order]]);
 }
 for(const status of ['PAID','PENDING','PAYMENT_REVIEW']){

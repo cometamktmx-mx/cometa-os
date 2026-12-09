@@ -14,18 +14,19 @@ export function checkoutLines(value: unknown): BagLine[] {
   if (new Set(result.map(x => x.variantId)).size !== result.length) throw Error("Hay variantes duplicadas.");
   return result;
 }
-export function checkoutContact(value: unknown): Contact {
+export function checkoutContact(value: unknown, delivery: 'SHIPPING' | 'PICKUP' = 'SHIPPING'): Contact {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw Error("Completa tus datos de entrega.");
   const v = value as Record<string, unknown>, out = emptyContact();
   if (Object.keys(v).some(k => !(k in out) && k !== "district")) throw Error("Datos de entrega inválidos.");
-  for (const k of Object.keys(out) as (keyof Contact)[]) { const s = v[k]; if (typeof s !== "string" || s.length > 200 || (k !== "line2" && !s.trim())) throw Error("Completa tus datos de entrega."); out[k] = s.trim(); }
+  const contactFields = new Set<keyof Contact>(['name','email','phone']);
+  for (const k of Object.keys(out) as (keyof Contact)[]) { const s = v[k]; if (typeof s !== "string" || s.length > 200 || ((contactFields.has(k) || (delivery === 'SHIPPING' && k !== 'line2')) && !s.trim())) throw Error("Completa tus datos de entrega."); out[k] = s.trim(); }
   // Preserve historical requests without a district; carrier shipping requires
   // this extra field separately and never infers it from address line 2.
   if (v.district !== undefined) {
     if (typeof v.district !== "string" || !v.district.trim() || v.district.length > 160) throw Error("Completa tu colonia.");
     out.district = v.district.trim();
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.email) || !/^[A-Z]{2}$/.test(out.country) || !/^[0-9+() -]{7,30}$/.test(out.phone)) throw Error("Revisa correo, teléfono y país (código de dos letras).");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(out.email) || (delivery === 'SHIPPING' && !/^[A-Z]{2}$/.test(out.country)) || !/^[0-9+() -]{7,30}$/.test(out.phone)) throw Error("Revisa correo, teléfono y país.");
   return out;
 }
 export const money = (cents: number, currency: string) => new Intl.NumberFormat("es-MX", { style: "currency", currency }).format(cents / 100);

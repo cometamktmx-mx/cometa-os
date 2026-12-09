@@ -3,13 +3,13 @@
 .atelier-store .mc-catalog,
 .atelier-store .mp-product,
 .m6-checkout {
-  --movement-ink: #171517;
+  --movement-ink: #181616;
   --movement-muted: #625d5b;
-  --movement-paper: #f7f3ef;
-  --movement-surface: #eee8e2;
-  --movement-line: #c8c0bb;
-  --movement-accent: #cc0050;
-  --movement-display: Impact, "Arial Narrow", "Helvetica Neue", sans-serif;
+  --movement-paper: #faf7f2;
+  --movement-surface: #f6e8ec;
+  --movement-line: #d9cfc8;
+  --movement-accent: #cf0050;
+  --movement-display: 'Magenta Movimiento', sans-serif;
   color: var(--movement-ink);
   font-family: Arial, Helvetica, sans-serif;
 }
@@ -92,7 +92,7 @@
 .atelier-store .mc-catalog .mc-dialog h2 { font-size: 30px; }
 
 /* Product: gallery and all colour/size controls continue to use real IDs. */
-.atelier-store .mp-product { max-width: 1600px; padding: 28px clamp(20px, 4vw, 64px) 84px; }
+.atelier-store .mp-product { max-width: 1280px; padding: 28px clamp(20px, 4vw, 64px) 84px; }
 .atelier-store .mp-product .mp-top { margin-bottom: 20px; font-size: 12px; }
 .atelier-store .mp-product .mp-layout { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: clamp(28px, 4vw, 64px); }
 .atelier-store .mp-product .mp-stage,
@@ -118,7 +118,7 @@
   margin: 8px 0 0;
   color: var(--movement-ink);
   font-family: var(--movement-display);
-  font-size: clamp(40px, 4.5vw, 68px);
+  font-size: clamp(36px, 3.4vw, 48px);
   font-weight: 400;
   letter-spacing: .005em;
   line-height: .98;
@@ -168,6 +168,13 @@
 .atelier-store .mp-product .mp-related-media { background: var(--movement-surface); }
 .atelier-store .mp-product .mp-related-media small { color: var(--movement-muted); }
 .atelier-store .mp-product .mp-related-hint { color: var(--movement-muted); }
+.atelier-store .mp-product .mp-related-name { font: 400 22px/1.1 var(--movement-display); }
+.atelier-store .mp-product .mp-related-price { font-weight: 700; }
+@media (min-width: 651px) {
+  .atelier-store .mp-product .mp-related-card:only-child { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 1fr); background: var(--movement-surface); }
+  .atelier-store .mp-product .mp-related-card:only-child .mp-related-media { aspect-ratio: 2 / 1; }
+  .atelier-store .mp-product .mp-related-card:only-child .mp-related-body { align-content: center; grid-template-rows: auto auto auto; padding: 24px; }
+}
 .atelier-store .mp-product .mp-sticky { background: var(--movement-paper); border-top: 1px solid var(--movement-line); }
 .atelier-store .mp-product .mp-modal { background: var(--movement-paper); color: var(--movement-ink); }
 

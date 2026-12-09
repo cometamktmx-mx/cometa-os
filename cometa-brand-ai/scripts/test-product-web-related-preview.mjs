@@ -11,7 +11,7 @@ function load(file, dependencies) {
 }
 const images=load('src/lib/pos/storefront-general-images.ts',{});
 class PosApiError extends Error {constructor(status,code,message){super(message);this.status=status;this.code=code;}}
-const api=load('src/lib/pos/product-web.ts',{'server-only':{},'./server':{PosApiError},'./staff-server':{},'./product-channels':{},'./product-web-contract':{},'./storefront-general-images':images,'./storefront-presentation':{storefrontPresentation:()=>({style:'legacy',testPreview:false})},'../../../packages/own-storefront/contract':{}});
+const api=load('src/lib/pos/product-web.ts',{'server-only':{},'./server':{PosApiError},'./staff-server':{},'./product-channels':{},'./product-web-contract':{},'./storefront-general-images':images,'./storefront-presentation':{storefrontPresentation:()=>({style:'legacy',testPreview:false})},'../../../packages/own-storefront/factory-info':{},'../../../packages/own-storefront/contract':{}});
 const id1='11111111-1111-4111-8111-111111111111',id2='22222222-2222-4222-8222-222222222222',id3='33333333-3333-4333-8333-333333333333';
 const path=`fixture/web/${id1}/${id2}.jpg`, general=`fixture/web/${id2}/${id3}.jpg`;
 let invalid=false, failed=false, homePublished=true;const calls=[];

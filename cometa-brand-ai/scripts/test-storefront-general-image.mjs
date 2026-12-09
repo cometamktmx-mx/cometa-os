@@ -53,6 +53,11 @@ const renderCard = (c, image=general) => renderToStaticMarkup(React.createElemen
 const rosaCard = renderCard('Rosa'), azulCard = renderCard('Azul'), emptyCard = renderCard('Azul',null);
 assert.match(rosaCard,/brand\/web\/rose.jpg/); assert.ok(!rosaCard.includes(generalImageNotice));
 assert.ok(azulCard.includes(general)); assert.ok(azulCard.includes(generalImageNotice)); assert.match(azulCard,/aria-label="Azul" aria-pressed="true"/);
+assert.match(azulCard,/class="mc-general-photo"/);
+assert.match(azulCard,/class="mc-view-product" href="\/productos\/product\?color=blue"/);
+assert.doesNotMatch(rosaCard,/class="mc-general-photo"/);
+const movementCatalogCss=fs.readFileSync('apps/magenta-storefront/app/atelier/movement-catalog.css','utf8');
+assert.match(movementCatalogCss,/\.mc-photo\s*>\s*\.mc-general-photo\s*\{\s*object-fit:\s*contain/);
 assert.ok(emptyCard.includes('Fotografía no disponible')); assert.ok(!emptyCard.includes(generalImageNotice));
 const product = {id:'product',brandId:'brand',name:'Prenda',currency:'MXN',generalImage:general,content:{colors,benefits:[],details:[],guide:{content:'',imagePath:'',rows:[],columns:[]},wholesale:{enabled:false,content:'',title:''}},variants:[{id:'v1',name:'S',price:75,available:true,options:{}},{id:'v2',name:'M',price:75,available:true,options:{}}],related:[]};
 const renderProduct = (initialColor, image=general) => renderToStaticMarkup(React.createElement(ProductDetail,{product:{...product,generalImage:image},mediaBase:'https://example.test/',initialColor,preview:true}));

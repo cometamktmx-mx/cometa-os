@@ -70,3 +70,26 @@
   .atelier-store .mc-catalog .mc-browse-controls { gap: 12px; }
   .atelier-store .mc-catalog .mc-browse-controls .mc-toolbar { padding: 10px 0; }
 }
+
+/* General images are model photographs, not a crop for the selected color. */
+.atelier-store .mc-photo:has(> .mc-general-photo) { aspect-ratio: 4 / 3; }
+.atelier-store .mc-photo > .mc-general-photo { object-fit: contain; }
+.atelier-store .mc-view-product { display:inline-flex; align-items:center; gap:8px; width:max-content; max-width:100%; min-height:44px; color:inherit; text-decoration:underline; text-underline-offset:4px; font-size:15px; }
+.atelier-store .mc-view-product:focus-visible { outline:2px solid #cf0050; outline-offset:3px; }
+.atelier-store .mc-placeholder svg { color:#510d2d; }
+.atelier-store .mc-catalog { max-width:1280px; margin-inline:auto; padding-inline:clamp(20px,4vw,60px); }
+.atelier-store .mc-catalog .mc-banner h1 { font-family:'Magenta Movimiento',sans-serif; font-size:clamp(40px,5vw,64px); text-transform:uppercase; line-height:1.05; }
+.atelier-store .mc-catalog .mc-banner:not(.mc-banner-with-image) .mc-banner-copy { padding-left:16px; border-left:4px solid #cf0050; }
+.atelier-store .mc-catalog .mc-browse-controls .mc-toolbar { padding:12px 0; border-block:1px solid #d9cfc8; }
+.atelier-store .mc-catalog .mc-search { max-width:none; }
+.atelier-store .mc-catalog .mc-grid:has(> .mc-card:only-child) { grid-template-columns:minmax(0,480px); }
+.atelier-store .mc-catalog .mc-grid:has(> .mc-card:nth-child(2):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.atelier-store .mc-catalog .mc-card h2 { font-size:20px; line-height:1.25; }
+.atelier-store .mc-catalog .mc-price { font-size:16px; font-weight:700; }
+.atelier-store .mc-catalog input:not([type=checkbox]),.atelier-store .mc-catalog select { font-size:16px; }
+@container magstage (max-width:650px) {
+ .atelier-store .mc-catalog .mc-banner h1 { font-size:clamp(36px,10vw,44px); }
+ .atelier-store .mc-catalog .mc-card h2 { font-size:17px; }
+ .atelier-store .mc-catalog .mc-grid:has(> .mc-card:only-child) { grid-template-columns:minmax(0,360px); }
+ .atelier-store .mc-catalog .mc-grid:has(> .mc-card:nth-child(2):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}

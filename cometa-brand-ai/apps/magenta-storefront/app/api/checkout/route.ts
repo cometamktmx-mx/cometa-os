@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     }
     if (id && !uuidPattern.test(id)) return reply({ error: "Pedido no disponible" }, 404);
     const order = await ownedOrder(ownerHash(token), id ?? undefined);
-    const items=order?await checkoutStore().db.from('store_order_items').select('quantity,unit_cents,snapshot').eq('order_id',order.id):null;
+    const items=order?await checkoutStore().db.from('store_order_items').select('product_id,variant_id,quantity,unit_cents,snapshot').eq('order_id',order.id):null;
     if(items?.error)throw Error('STORE_ORDER_UNAVAILABLE');
     const refundSummary=order&&refundSummaryEnabled(checkoutStore().slug,'storefront')?await orderRefundSummary(order):undefined;
     return reply({ order: order ? {...safeOrder(order),items:items?.data??[],...(refundSummary?{refundSummary}:{})} : null, event: order ? purchaseEvent(order) : null });
@@ -66,7 +66,7 @@ export async function POST(request: Request) {
       const result = await checkoutStore().db.rpc("store_order_resolve_m6", { p_order: order.id, p_action: "CANCELLED" });
       if (result.error) throw Error("STORE_CANCEL_FAILED");return reply({ order: safeOrder(result.data) });
     }
-    const lines = checkoutLines(b.lines), contact = b.contact === undefined ? undefined : checkoutContact(b.contact);
+    const lines = checkoutLines(b.lines), contact = b.contact === undefined ? undefined : checkoutContact(b.contact, delivery as 'SHIPPING' | 'PICKUP');
     if (b.action === "quote") {
       const confirmed=await confirmedCheckoutEnabled();
       if(confirmed){
