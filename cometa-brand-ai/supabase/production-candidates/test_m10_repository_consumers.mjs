@@ -1,0 +1,26 @@
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+
+const scanner=resolve('supabase/production-candidates/audit_m10_repository_consumers.mjs');
+const root=mkdtempSync(join(tmpdir(),'magenta-m10-source-audit-'));
+for(const dir of ['supabase/migrations','supabase/preview-only/migrations','apps/magenta-storefront','src','packages']) mkdirSync(join(root,dir),{recursive:true});
+writeFileSync(join(root,'supabase/migrations/sample.sql'),'select * from public.store_settings;\nexecute dynamic_query;\n');
+writeFileSync(join(root,'src/consumer.ts'),"client.rpc('store_cart_m6',{});\nclient.rpc( name, {});\n");
+writeFileSync(join(root,'src/literal.ts'),"client.rpc( 'unrelated',{});\n");
+writeFileSync(join(root,'src/.env'),'SECRET_SENTINEL store_settings');
+writeFileSync(join(root,'outside.ts'),'store_settings');
+symlinkSync(join(root,'outside.ts'),join(root,'src/link.ts'));
+const result=spawnSync(process.execPath,[scanner],{cwd:root,encoding:'utf8'});
+assert.equal(result.status,0,result.stderr);
+const report=JSON.parse(result.stdout);
+assert.equal(report.referenceFiles,2);
+assert.deepEqual(report.findings.map(f=>f.path).sort(),['src/consumer.ts','supabase/migrations/sample.sql']);
+assert.ok(report.dynamicSqlFiles.includes('supabase/migrations/sample.sql'));
+assert.ok(report.dynamicRpcFiles.includes('src/consumer.ts'));
+assert.ok(!report.dynamicRpcFiles.includes('src/literal.ts'));
+assert.ok(!result.stdout.includes('SECRET_SENTINEL'));
+assert.deepEqual(report.failures,[]);
+console.log('PASS M10 source inventory: references, dynamic candidates, literal RPC, .env and symlink handling; synthetic files only.');

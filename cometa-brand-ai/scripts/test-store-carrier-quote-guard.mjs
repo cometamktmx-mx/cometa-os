@@ -65,7 +65,7 @@ const require=createRequire(import.meta.url),slots=[],effects=[];let cursor=0,tr
 const react={useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],value=>{slots[i]=typeof value==='function'?value(slots[i]):value;}];},useRef:init=>{const i=cursor++;return slots[i]??(slots[i]={current:init});},useEffect:effect=>effects.push(effect)};
 const contact={name:'',email:'',phone:'',line1:'',line2:'',city:'',state:'',postalCode:'',country:''};
 const oldQuote={items:[],currency:'MXN',subtotalCents:10000,discountCents:0,shippingCents:1234,totalCents:11234,quoteId:'old',ready:true,blockers:[]};
-const componentDeps={react,'react/jsx-runtime':require('react/jsx-runtime'),'./bag':{readBag:()=>[],editBag:async()=>[]},'./checkout-contract':{emptyContact:()=>({...contact}),money:n=>String(n)},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./refund-summary':{refundMessages:()=>[]}};
+const componentDeps={react,'react/jsx-runtime':require('react/jsx-runtime'),'./bag':{readBag:()=>[],editBag:async()=>[],boundBagCheckoutOrder:()=>undefined},'./checkout-contract':{emptyContact:()=>({...contact}),money:n=>String(n)},'./operations-contract':{orderStatusLabels:{}},'./shipping-options':{ShippingOptions:()=>null},'./product-contract':{variantAttributesLabel:(_options,fallback)=>fallback},'./order-summary':{OrderSummary:()=>null,OrderPhoto:()=>null}};
 const componentModule={exports:{}};
 const componentJs=ts.transpileModule(fs.readFileSync('packages/own-storefront/checkout.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
 vm.runInNewContext(componentJs,{module:componentModule,exports:componentModule.exports,Error,URL,AbortController,console,fetch:async()=>({ok:false,json:async()=>({code:replyCode,error:'Envío no disponible'})}),require:name=>{assert.ok(name in componentDeps,name);return componentDeps[name];}});
@@ -86,7 +86,7 @@ async function checkInitialDelivery(flag,expected){
  const deps={...componentDeps,react:hooks};const compiled={exports:{}};
  const fakeFetch=async url=>({ok:true,json:async()=>url==='/api/store-settings'?{settings:publicSettings,payment:{mode:'test',ready:true,message:''},...(flag===undefined?{}:{shippingQuoteRequired:flag})}:url==='/api/checkout'?{order:null}:{ready:true}});
  vm.runInNewContext(componentJs,{module:compiled,exports:compiled.exports,Error,URL,AbortController,console,fetch:fakeFetch,require:name=>{assert.ok(name in deps,name);return deps[name];}});
- at=0;compiled.exports.Checkout({brandId:'fixture'});assert.equal(queued.length,1);queued[0]();for(let i=0;i<50;i++)await Promise.resolve();
+ at=0;compiled.exports.Checkout({brandId:'fixture'});assert.equal(queued.length,2);queued[0]();for(let i=0;i<50;i++)await Promise.resolve();
  assert.equal(state[12],expected);assert.equal(state[14],flag===true);
 }
 await checkInitialDelivery(true,'PICKUP');await checkInitialDelivery(false,'SHIPPING');await checkInitialDelivery(undefined,'SHIPPING');

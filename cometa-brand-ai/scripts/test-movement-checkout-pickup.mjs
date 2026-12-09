@@ -36,8 +36,11 @@ const item={product_id:'p1',variant_id:'v1',quantity:5,unit_cents:6500,snapshot:
 const order={id:'11111111-1111-4111-8111-111111111111',status:'PAID',total_cents:32500,subtotal_cents:32500,shipping_cents:0,currency:'MXN',expires_at:'2030-01-01',delivery_method:'PICKUP',preparation_status:'NEW',delivery_status:'PENDING',items:[item]};
 assert.equal(customerOrderState(order).title,'Gracias por tu compra');
 for(const [override,expected] of [[{status:'PENDING'},'Pago pendiente'],[{status:'PAYMENT_REVIEW'},'Pago en revisión'],[{status:'FAILED'},'Pago fallido'],[{preparation_status:'CANCELLED'},'Pedido cancelado'],[{refundSummary:{state:'known',confirmedCents:32500}},'Pedido reembolsado']])assert.equal(customerOrderState({...order,...override}).title,expected);
+assert.equal(customerOrderState({...order,refund_required:true}).title,'Devolución por confirmar');
+assert.equal(customerOrderState({...order,refund_required:true,refundSummary:{state:'known',confirmedCents:32500}}).title,'Pedido reembolsado');
 const render=payload=>renderToStaticMarkup(React.createElement(OrderSummary,{order:payload,media:{},busy:false,onRefresh(){},onResume(){},onCancel(){}}));
 const html=render(order);assert.match(html,/Gracias por tu compra/);assert.match(html,/Precio regular/);assert.match(html,/Descuento/);assert.match(html,/Azul/);assert.match(html,/Listo para recoger/);assert.doesNotMatch(render({...order,status:'PENDING'}),/Gracias por tu compra/);assert.doesNotMatch(render({...order,preparation_status:'CANCELLED'}),/Gracias por tu compra/);
+assert.doesNotMatch(render({...order,refund_required:true}),/Gracias por tu compra|Listo para recoger/);
 const unknown=render({...order,delivery_method:undefined});assert.doesNotMatch(unknown,/Listo para recoger|Enviado|avance de tu entrega/);assert.match(unknown,/avance de tu pedido/);
 const many=render({...order,items:Array.from({length:10},(_,i)=>({...item,variant_id:'v'+i,snapshot:{...item.snapshot,variantName:'S '+i}}))});assert.equal((many.match(/5 piezas/g)||[]).length,10);
 console.log('PASS: contacto pickup/envío, estados reales, variantes, snapshots y diez líneas; sin pago ni red.');

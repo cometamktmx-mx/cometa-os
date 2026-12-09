@@ -1,0 +1,28 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const module={exports:{}};
+const pureModule={exports:{}};
+const pureCode=ts.transpileModule(fs.readFileSync('packages/own-storefront/order-carrier.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+vm.runInNewContext(pureCode,{module:pureModule,exports:pureModule.exports});
+const source=fs.readFileSync('src/lib/pos/order-carrier.ts','utf8');
+const compiled=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+vm.runInNewContext(compiled,{module,exports:module.exports,console,require:name=>{assert.equal(name,'../../../packages/own-storefront/order-carrier');return pureModule.exports;}});
+const orderId='11111111-1111-4111-8111-111111111111',quoteId='22222222-2222-4222-8222-222222222222',brand='33333333-3333-4333-8333-333333333333',other='44444444-4444-4444-8444-444444444444';
+const owner='a'.repeat(64),otherOwner='b'.repeat(64);
+let rows={store_orders:{id:orderId,brand_id:brand,owner_hash:owner,shipping_quote_id:quoteId},store_shipping_quotes:{id:quoteId,brand_id:brand,owner_hash:owner,provider:'SKYDROPX',quote_metadata:{version:1,delivery:'SHIPPING',carrier:'Paquetería',serviceName:'Estándar',etaDays:3,providerRateId:'oculto'}}},calls=[];
+const context={brand:{id:brand},admin:{from(table){const filters={};calls.push({table,filters});const query={select:()=>query,eq:(key,value)=>{filters[key]=value;return query;},maybeSingle:async()=>{const row=rows[table];return {data:row&&Object.entries(filters).every(([key,value])=>row[key]===value)?row:null,error:null};}};return query;}}};
+const run=()=>module.exports.readOrderCarrierSelection(context,{id:orderId,delivery_method:'SHIPPING'});
+const selected=await run();assert.equal(selected.carrier,'Paquetería');assert.equal(selected.serviceName,'Estándar');assert.equal(selected.etaDays,3);assert.equal(Object.keys(selected).length,3);assert.equal(calls.length,2);assert.ok(calls.every(call=>call.filters.brand_id===brand));
+rows.store_shipping_quotes.owner_hash=otherOwner;assert.equal(await run(),null);assert.equal(module.exports.parseOrderCarrierQuote(rows.store_shipping_quotes,brand,quoteId,owner),null);rows.store_shipping_quotes.owner_hash=owner;assert.equal(module.exports.parseOrderCarrierQuote(rows.store_shipping_quotes,brand,quoteId,owner).serviceName,'Estándar');
+rows.store_shipping_quotes.brand_id=other;assert.equal(await run(),null);
+rows.store_shipping_quotes.brand_id=brand;rows.store_shipping_quotes.quote_metadata=null;assert.equal(await run(),null);
+rows.store_shipping_quotes.quote_metadata={version:1,delivery:'SHIPPING',carrier:'Paquetería',serviceName:'Estándar',etaDays:-1};assert.equal(await run(),null);
+rows.store_shipping_quotes.quote_metadata={version:1,delivery:'SHIPPING',carrier:'Paquetería\u202e',serviceName:'Estándar',etaDays:3};assert.equal(await run(),null);
+rows.store_shipping_quotes.quote_metadata={version:1,delivery:'SHIPPING',carrier:'Paquetería',serviceName:'Servicio\nextra',etaDays:3};assert.equal(await run(),null);
+rows.store_orders.shipping_quote_id=null;assert.equal(await run(),null);
+const before=calls.length;assert.equal(await module.exports.readOrderCarrierSelection(context,{id:orderId,delivery_method:'PICKUP'}),null);assert.equal(calls.length,before);
+rows.store_orders.brand_id=other;assert.equal(await run(),null);
+console.log('PASS servicio del pedido: marca y cotización vinculada, datos históricos o ausentes, recolección y validación. Sin red.');

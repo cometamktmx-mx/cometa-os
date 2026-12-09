@@ -9,7 +9,7 @@ import { confirmedCheckoutEnabled } from "../../../lib/confirmed-checkout";
 import { paymentAvailability } from "../../../lib/payment-availability";
 import { summarizeRefunds, unknownRefundSummary, type RefundSummary } from "../../../../../packages/own-storefront/refund-summary";
 import { refundSummaryEnabled } from "../../../../../packages/own-storefront/refund-summary-server";
-import { checkoutOrigin, checkoutStore, ownedOrder, ownerHash, continueOrder, operationQuote, safeOrder, shippingRequestHash } from "../../../lib/checkout-server";
+import { checkoutOrigin, checkoutStore, ownedOrder, ownerHash, continueOrder, operationQuote, safeOrder, shippingRequestHash, readCustomerOrderCarrierSelection } from "../../../lib/checkout-server";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 const cookieName = "store_checkout_owner";
@@ -37,7 +37,8 @@ export async function GET(request: Request) {
     const items=order?await checkoutStore().db.from('store_order_items').select('product_id,variant_id,quantity,unit_cents,snapshot').eq('order_id',order.id):null;
     if(items?.error)throw Error('STORE_ORDER_UNAVAILABLE');
     const refundSummary=order&&refundSummaryEnabled(checkoutStore().slug,'storefront')?await orderRefundSummary(order):undefined;
-    return reply({ order: order ? {...safeOrder(order),items:items?.data??[],...(refundSummary?{refundSummary}:{})} : null, event: order ? purchaseEvent(order) : null });
+    const carrierSelection=order?.delivery_method==='SHIPPING'?await readCustomerOrderCarrierSelection(order):undefined;
+    return reply({ order: order ? {...safeOrder(order),items:items?.data??[],...(refundSummary?{refundSummary}:{}),...(order.delivery_method==='SHIPPING'?{carrierSelection}: {})} : null, event: order ? purchaseEvent(order) : null });
   } catch { return reply({ error: "No se pudo recuperar el pedido." }, 503); }
 }
 export async function POST(request: Request) {

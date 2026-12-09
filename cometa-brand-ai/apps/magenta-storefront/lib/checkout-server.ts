@@ -69,6 +69,21 @@ export async function ownedOrder(owner: string, id?: string, attempt?: string): 
   if (result.error) throw Error("STORE_ORDER_UNAVAILABLE");
   return result.data;
 }
+/** The caller must first resolve the order for this browser owner. */
+export async function readCustomerOrderCarrierSelection(order: StoreOrder) {
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if(order.delivery_method!=="SHIPPING"||!uuid.test(order.id)||!uuid.test(order.brand_id)||!/^[0-9a-f]{64}$/.test(order.owner_hash))return null;
+  try {
+    const {db}=checkoutStore();
+    const record=await db.from("store_orders").select("id,brand_id,owner_hash,shipping_quote_id").eq("id",order.id).eq("brand_id",order.brand_id).eq("owner_hash",order.owner_hash).maybeSingle();
+    const row=record.data,id=row?.shipping_quote_id;
+    if(record.error||!row||row.id!==order.id||row.brand_id!==order.brand_id||row.owner_hash!==order.owner_hash||typeof id!=="string"||!uuid.test(id))return null;
+    const quote=await db.from("store_shipping_quotes").select("id,brand_id,owner_hash,provider,quote_metadata").eq("id",id).eq("brand_id",order.brand_id).eq("owner_hash",order.owner_hash).maybeSingle();
+    if(quote.error)return null;
+    const {parseOrderCarrierQuote}=await import("../../../packages/own-storefront/order-carrier");
+    return parseOrderCarrierQuote(quote.data,order.brand_id,id,order.owner_hash);
+  } catch {return null;}
+}
 export function safeOrder(o: StoreOrder) { return { id: o.id, status: o.status, currency: o.currency, total_cents: o.total_cents, subtotal_cents: o.subtotal_cents, shipping_cents: o.shipping_cents, expires_at: o.expires_at,payment_method:o.payment_method,delivery_method:o.delivery_method,preparation_status:o.preparation_status,delivery_status:o.delivery_status,tracking:o.tracking,refund_required:o.refund_required,delivery_snapshot:o.delivery_snapshot }; }
 export async function continueOrder(o:StoreOrder){
  if(o.payment_method!=='WHATSAPP')return payOrder(o);
