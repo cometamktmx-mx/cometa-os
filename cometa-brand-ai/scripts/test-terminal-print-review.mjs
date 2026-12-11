@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+const source=fs.readFileSync('src/app/brand/[brandSlug]/pos/settings/terminal/page.tsx','utf8');
+const ast=ts.createSourceFile('terminal.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+let fn;function visit(n){if(ts.isFunctionDeclaration(n)&&n.name?.text==='reviewPrintHold')fn=n.getText(ast);ts.forEachChild(n,visit);}visit(ast);assert.ok(fn);
+const code=ts.transpileModule(`export function make(deps:any){const {busy,window,setBusy,acknowledgeThermalUncertainty,setPrintHold,thermalUncertaintyPending,setMessage,brand}=deps;${fn};return reviewPrintHold;}`,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const m={exports:{}};vm.runInNewContext(code,{module:m,exports:m.exports});
+let approved=false,fail=false,calls=0,hold=true,notice='';const flags=[];
+const review=m.exports.make({busy:false,brand:{slug:'fixture'},window:{confirm:()=>approved},setBusy:v=>flags.push(v),acknowledgeThermalUncertainty:async slug=>{assert.equal(slug,'fixture');calls++;if(fail)throw Error('fixture');hold=false;return {jobStatus:'uncertain',kind:'receipt'};},setPrintHold:v=>{hold=v;},thermalUncertaintyPending:()=>hold,setMessage:v=>{notice=v;}});
+await review();assert.equal(calls,0,'must not clear quarantine without explicit review');
+approved=true;fail=true;await review();assert.equal(calls,1);assert.equal(hold,true,'failed coordination must retain quarantine');assert.match(notice,/operación en curso|coordinación/);
+fail=false;await review();assert.equal(calls,2);assert.equal(hold,false);assert.match(notice,/trabajo: incierto/);assert.match(notice,/salida física no está confirmada/);assert.match(notice,/podría salir/);assert.deepEqual(flags,[true,false,true,false]);
+assert.match(source,/signingHealth\.fingerprint/);assert.match(source,/Esto no confirma la confianza instalada en Windows ni la salida física/);
+assert.match(source,/run\("test","short"\)/);assert.match(source,/run\("test","long"\)/);assert.match(source,/Probar ticket largo QZ/);
+console.log('PASS terminal recovery: explicit review, failed coordination holds, public signing health. Synthetic UI edges.');

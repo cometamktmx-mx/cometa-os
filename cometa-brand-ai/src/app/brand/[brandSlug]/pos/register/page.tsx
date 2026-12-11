@@ -3,7 +3,7 @@ import { retailPermissions } from "@/lib/pos/retail-permissions";
 import {RetailVariantQuantities} from "../../components/pos-retail-variant-quantities";
 import {factoryProgress,type RetailQuote} from "@/lib/pos/retail-orders";
 import {isFoodProfile} from "@/lib/pos/surface-policy";
-import {printOperation} from "@/lib/pos/thermal-client";
+import {printSaleOperation,type PrintProgress} from "@/lib/pos/thermal-client";
 
 import Link from "next/link";
 import { PosCameraScanner } from "@/components/pos-camera-scanner";
@@ -32,6 +32,36 @@ type PaymentMethod =
   | "transfer"
   | "wallet"
   | "other";
+
+type SalePrintEntry = { scope:string; saleId:string; saleNumber:string; progress:PrintProgress; archived?:boolean };
+function printEntryNeedsAttention(entry:SalePrintEntry):boolean{
+  return entry.progress.state!=="spooled" || Boolean(entry.progress.drawerMessage);
+}
+function printEntryCanArchive(entry:SalePrintEntry):boolean{
+  return ["uncertain","not_sent","no_configuration","automatic_disabled"].includes(entry.progress.state) || Boolean(entry.progress.drawerMessage);
+}
+function updateSalePrint(current:Record<string,SalePrintEntry>,scope:string,saleId:string,saleNumber:string,progress:PrintProgress,protectedKey?:string|null):Record<string,SalePrintEntry>{
+  if(progress.saleId!==saleId)return current;
+  const key=JSON.stringify([scope,saleId]),previous=current[key];
+  const unchanged=previous?.progress.state===progress.state && previous.progress.message===progress.message && previous.progress.drawerMessage===progress.drawerMessage;
+  // Move the updated entry to the end, so retained successes are the most recent.
+  const next={...current};delete next[key];
+  next[key]={scope,saleId,saleNumber,progress,...(previous?.archived && unchanged?{archived:true}:{})};
+  // Attention is never discarded. Bound only successful and explicitly archived
+  // entries; this affects component memory, not persisted print jobs.
+  for(const [filter,limit] of [[(entry:SalePrintEntry)=>!entry.archived&&!printEntryNeedsAttention(entry),5],[(entry:SalePrintEntry)=>Boolean(entry.archived),20]] as const){
+    const keys=Object.keys(next).filter(k=>k!==protectedKey&&filter(next[k]));
+    for(const oldKey of keys.slice(0,Math.max(0,keys.length-limit)))delete next[oldKey];
+  }
+  return next;
+}
+function setSalePrintArchived(current:Record<string,SalePrintEntry>,scope:string,saleId:string,archived:boolean):Record<string,SalePrintEntry>{
+  const key=JSON.stringify([scope,saleId]),entry=current[key];
+  if(!entry || entry.scope!==scope || (archived && !printEntryCanArchive(entry)))return current;
+  const next={...current,[key]:{...entry,archived}};
+  if(archived){const keys=Object.keys(next).filter(k=>next[k].archived);for(const oldKey of keys.slice(0,Math.max(0,keys.length-20)))delete next[oldKey];}
+  return next;
+}
 
 type SplitPaymentLine = {
   id: string;
@@ -487,7 +517,7 @@ const PAYMENT_METHODS: Array<{
 ];
 
 export default function PosRegisterPage() {
-  const { brand, profileCode } = usePosContext();
+  const { brand, profileCode, user, currentOperator } = usePosContext();
 
   const [locations, setLocations] = useState<
     Location[]
@@ -580,6 +610,11 @@ export default function PosRegisterPage() {
     completedSale,
     setCompletedSale,
   ] = useState<SaleResult | null>(null);
+  // Keep each update with its original sale and operator. A late response for
+  // an earlier sale must not change the status displayed for the current sale.
+  const [salePrints, setSalePrints] = useState<Record<string, SalePrintEntry>>({});
+  const protectedPrintKey = useRef<string|null>(null);
+  const printScope = JSON.stringify([brand.slug, user?.id ?? null, currentOperator?.id ?? null]);
   const [availableRewards, setAvailableRewards] = useState<AvailableReward[]>([]);
   const [loyaltyMember, setLoyaltyMember] = useState<AvailableRewardsResponse["member"]>(null);
   const [selectedPointRewardId, setSelectedPointRewardId] = useState<string | null>(null);
@@ -2066,7 +2101,25 @@ export default function PosRegisterPage() {
           }
         );
 
-      if(!isFoodProfile(profileCode)) void printOperation(brand.slug,{action:"automatic",saleId:response.sale.id}).then(setNotice).catch(e=>setNotice(`Venta confirmada. ${e instanceof Error?e.message:"Revisa la impresora."}`));
+      if(!isFoodProfile(profileCode)) {
+        const saleId=response.sale.id, scope=printScope, key=JSON.stringify([scope,saleId]);
+        const saleNumber=response.sale.sale_number;
+        const actor={userId:user?.id ?? "",operatorId:currentOperator?.id ?? ""};
+        protectedPrintKey.current=key;
+        const queued:PrintProgress={saleId,state:"queued",message:"Preparando impresión del ticket."};
+        setSalePrints(current=>updateSalePrint(current,scope,saleId,saleNumber,queued,protectedPrintKey.current));
+        // The payment has already been confirmed. A synchronous or asynchronous
+        // printing failure cannot escape into the sale's error path.
+        void Promise.resolve().then(()=>printSaleOperation(brand.slug,saleId,progress=>{
+          setSalePrints(current=>updateSalePrint(current,scope,saleId,saleNumber,progress,protectedPrintKey.current));
+        },actor)).catch(()=>{
+          setSalePrints(current=>{
+            const state=current[key]?.progress.state;
+            if(state && ["spooled","not_sent","uncertain","no_configuration","automatic_disabled"].includes(state))return current;
+            return updateSalePrint(current,scope,saleId,saleNumber,{saleId,state:"uncertain",message:"Resultado incierto: comprueba la impresora antes de pedir otra copia. La venta está guardada."},protectedPrintKey.current);
+          });
+        });
+      }
       setCompletedCustomerName(
         selectedCustomer
           ? getCustomerName(
@@ -2208,6 +2261,12 @@ export default function PosRegisterPage() {
         notice={notice}
         floating={!isFoodProfile(profileCode)}
       />
+
+      {!isFoodProfile(profileCode) ? <SalePrintHistory
+        entries={Object.values(salePrints).filter(entry=>entry.scope===printScope)}
+        brandSlug={brand.slug}
+        onArchive={(saleId,archived)=>setSalePrints(current=>setSalePrintArchived(current,printScope,saleId,archived))}
+      /> : null}
 
       <section className="grid gap-4 min-[1180px]:grid-cols-[minmax(0,1fr)_400px] min-[1180px]:items-start">
         <div className="grid min-w-0 content-start gap-4">
@@ -2560,10 +2619,13 @@ export default function PosRegisterPage() {
           customerName={
             completedCustomerName
           }
+          printProgress={!isFoodProfile(profileCode) ? salePrints[JSON.stringify([printScope,completedSale.id])]?.progress ?? null : undefined}
           onPrint={() => {
-            window.open(`${buildPosHref(brand.slug, "sales")}?saleId=${encodeURIComponent(completedSale.id)}&print=1`, "_blank", "noopener,noreferrer");
+            const foodPrint=isFoodProfile(profileCode)?"&print=1":"";
+            window.open(`${buildPosHref(brand.slug, "sales")}?saleId=${encodeURIComponent(completedSale.id)}${foodPrint}`, "_blank", "noopener,noreferrer");
           }}
           onClose={() => {
+            protectedPrintKey.current=null;
             setCompletedSale(null);
             setCompletedCustomerName(
               null
@@ -4308,16 +4370,40 @@ function SplitMoneyField({
   );
 }
 
+function SalePrintHistory({entries,brandSlug,onArchive}:{entries:SalePrintEntry[];brandSlug:string;onArchive:(saleId:string,archived:boolean)=>void}){
+  const attention=entries.filter(entry=>!entry.archived&&printEntryNeedsAttention(entry));
+  const successes=entries.filter(entry=>!entry.archived&&!printEntryNeedsAttention(entry));
+  const archived=entries.filter(entry=>entry.archived);
+  if(!entries.length)return null;
+  const rows=(items:SalePrintEntry[],allowArchive:boolean)=><ul className="space-y-2">{items.map(entry=>(
+    <li key={entry.saleId} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <span><strong>{entry.saleNumber}</strong> · {entry.progress.message}</span>
+      {entry.progress.drawerMessage ? <span>Aviso de cajón: {entry.progress.drawerMessage}</span> : null}
+      <a className="underline" href={`${buildPosHref(brandSlug,"sales")}?saleId=${encodeURIComponent(entry.saleId)}`} target="_blank" rel="noopener noreferrer">Ver venta</a>
+      {entry.archived ? <button type="button" className="underline" onClick={()=>onArchive(entry.saleId,false)}>Mostrar aviso</button> : allowArchive&&printEntryCanArchive(entry) ? <button type="button" className="underline" onClick={()=>onArchive(entry.saleId,true)}>Archivar aviso</button> : null}
+    </li>
+  ))}</ul>;
+  return <section aria-label="Impresión de ventas" className="rounded-[var(--pos-radius-md)] border border-[var(--pos-line-subtle)] p-3 text-sm">
+    <h3 className="font-semibold text-[var(--pos-text-primary)]">Impresión de ventas de esta sesión</h3>
+    {attention.length ? <div className="mt-2 max-h-40 overflow-y-auto" tabIndex={0} aria-label="Avisos y trabajos de impresión pendientes">{rows(attention,true)}</div> : null}
+    {successes.length ? <details className="mt-2"><summary className="cursor-pointer">Tickets enviados recientes ({successes.length})</summary><div className="mt-2 max-h-40 overflow-y-auto" tabIndex={0}>{rows(successes,false)}</div></details> : null}
+    {archived.length ? <details className="mt-2"><summary className="cursor-pointer">Avisos archivados recientes ({archived.length})</summary><div className="mt-2 max-h-40 overflow-y-auto" tabIndex={0}>{rows(archived,false)}</div></details> : null}
+  </section>;
+}
+
 function SaleSuccessModal({
   sale,
   currency,
   customerName,
+  printProgress,
   onPrint,
   onClose,
 }: {
   sale: SaleResult;
   currency: string;
   customerName: string | null;
+  // undefined means FOOD: preserve its existing receipt flow.
+  printProgress?: PrintProgress | null;
   onPrint: () => void;
   onClose: () => void;
 }) {
@@ -4442,9 +4528,19 @@ function SaleSuccessModal({
           />
         </div>
 
+        {printProgress !== undefined ? (
+          <div role="status" aria-live="polite" className="mt-4 rounded-[var(--pos-radius-md)] border border-[var(--pos-line-subtle)] p-3 text-left text-sm text-[var(--pos-text-primary)]">
+            <p className="font-semibold">Ticket de esta venta</p>
+            <p className="mt-1">{printProgress?.message ?? "Preparando impresión del ticket."}</p>
+            {printProgress?.state==="spooled" ? <p className="mt-1 text-xs">La salida física todavía no está confirmada.</p> : null}
+            {printProgress?.drawerMessage ? <p className="mt-2 text-xs"><strong>Aviso de cajón:</strong> {printProgress.drawerMessage}</p> : null}
+            {printProgress?.jobId ? <p className="mt-1 break-all text-xs">Referencia: {printProgress.jobId}</p> : null}
+          </div>
+        ) : null}
+
         <div className="mt-5 grid grid-cols-2 gap-2">
           <PosButton type="button" size="touch" variant="secondary" fullWidth onClick={onPrint} className="h-14 text-base">
-            Imprimir ticket
+            {printProgress === undefined ? "Imprimir ticket" : "Ver venta"}
           </PosButton>
           <PosButton type="button" size="touch" fullWidth onClick={onClose} className="h-14 text-base">
             Nueva venta
