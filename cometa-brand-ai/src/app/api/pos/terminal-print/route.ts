@@ -11,6 +11,12 @@ import {qzSigningMaterial,signQzDigest} from "@/lib/pos/qz-signing";
 
 export const runtime="nodejs";
 export const dynamic="force-dynamic";
+const diagnosticStages=["authorization","connection","dispatch","result"] as const;
+const diagnosticCodes=["START","OK","FAILED","TIMEOUT","UNCERTAIN"] as const;
+function logPrintStage(jobId:string,stage:string,code:string,elapsedMs:number,source:"server"|"client"="server"){
+  // Only an opaque job ID, fixed enums and bounded duration enter logs.
+  try{console.info("POS_PRINT_DIAGNOSTIC",{jobId,stage,code,elapsedMs:Math.max(0,Math.min(300000,Math.round(elapsedMs))),source});}catch{/* Diagnostics must not affect printing. */}
+}
 // No fallback to unsigned printing outside an explicitly enabled Preview.
 function manualTestAvailable(brand:string,terminal:string|null){return process.env.VERCEL_ENV==="preview" && process.env.POS_QZ_MANUAL_TEST==="true" && process.env.POS_QZ_MANUAL_BRAND===brand && process.env.POS_QZ_MANUAL_TERMINAL===terminal;}
 async function context(request:Request) {
@@ -45,6 +51,7 @@ export async function GET(request:Request) {
 }
 export async function POST(request:Request) {
  try {
+  const receivedAt=Date.now();
   // Same-origin POST only. The bridge receives signed, server-generated jobs.
   if(request.headers.get("origin")!==new URL(request.url).origin) throw new PosApiError(403,"POS_PERMISSION_REQUIRED","Origen no autorizado.");
   const c=await context(request),body=await readJsonBody<Record<string,unknown>>(request);
@@ -88,8 +95,62 @@ export async function POST(request:Request) {
   }
   const found=await c.admin.from("pos_terminal_print_settings").select("config").eq("id",terminalId).eq("brand_slug",c.brand.slug).eq("host_user_id",c.user.userId).maybeSingle();
   if(found.error) throw new PosApiError(503,"POS_SCHEMA_NOT_READY","No se pudo consultar la terminal.");
-  if(!found.data) {if(body.action==="automatic")return ok({jobs:[]});throw new PosApiError(400,"POS_VALIDATION_ERROR","Configura esta terminal primero.");}
+  if(!found.data) {
+    if(body.action==="automatic"){
+      // Do not disclose terminal configuration to a session without an active
+      // operator authorized to complete sales.
+      const operator=await requireRetailPermission(c,"SELL");
+      if(!operator)throw new PosApiError(403,"POS_PERMISSION_REQUIRED","Disponible para comercio.");
+      return ok({jobs:[],diagnostic:{ticket:"NO_CONFIG"}});
+    }
+    throw new PosApiError(400,"POS_VALIDATION_ERROR","Configura esta terminal primero.");
+  }
   const settings=config(found.data.config);
+  if(body.action === "inspect") {
+    if(Object.keys(body).some(k=>!["action","terminalId","manualTest","jobId"].includes(k))
+      ||(body.manualTest!==undefined&&typeof body.manualTest!=="boolean"))
+      throw new PosApiError(400,"POS_VALIDATION_ERROR","Consulta de impresión inválida.");
+    const staff=await getStaffSession(c);
+    if(!staff)throw new PosApiError(403,"POS_STAFF_SESSION_REQUIRED","Selecciona un operador.");
+    const jobId=uuidValue(body.jobId,"jobId");
+    if(!jobId)throw new PosApiError(400,"POS_VALIDATION_ERROR","Solicitud de impresión inválida.");
+    // Only scalar flags needed for the existing authorization contract are read;
+    // no ticket contents, printer commands or customer data leave the database.
+    const result=await c.admin.from("pos_terminal_print_jobs")
+      .select("id,status,kind,sale_id,cash_session_id,created_at,dispatched_at,completed_at,cash_close:payload->>cashClose,cash_close_copy:payload->>cashCloseCopy,order_payment_id:payload->>orderPaymentId")
+      .eq("id",jobId).eq("terminal_id",terminalId).eq("brand_slug",c.brand.slug)
+      .eq("host_user_id",c.user.userId).eq("staff_id",staff.staff.id).maybeSingle();
+    if(result.error||!result.data)throw new PosApiError(404,"POS_NOT_FOUND","Solicitud no disponible.");
+    const job=result.data;
+    if(job.cash_close==="true")await requireCashPrintAccess(c,job.cash_session_id,job.cash_close_copy==="true");
+    else {
+      await requireRetailPermission(c,"PRODUCTS_READ");
+      await requireRetailPermission(c,job.kind==="drawer"&&!job.sale_id&&!job.order_payment_id?"DRAWER":job.kind==="test"?"SETTINGS":job.kind==="reprint"?"REPRINT":"SELL");
+    }
+    if(!["requested","dispatched","spooled","failed","uncertain"].includes(job.status)
+      ||!["receipt","drawer","test","reprint"].includes(job.kind))
+      throw new PosApiError(409,"POS_WEB_CONFLICT","Estado de impresión no disponible.");
+    return ok({inspection:{jobId:job.id,jobStatus:job.status,kind:job.kind,createdAt:job.created_at,dispatchedAt:job.dispatched_at??null,completedAt:job.completed_at??null}});
+  }
+  if(body.action === "diagnostic") {
+    if(Object.keys(body).some(k=>!["action","terminalId","manualTest","jobId","stage","code","elapsedMs"].includes(k))
+      ||(body.manualTest!==undefined&&typeof body.manualTest!=="boolean")
+      ||!diagnosticStages.includes(body.stage as typeof diagnosticStages[number])
+      ||!diagnosticCodes.includes(body.code as typeof diagnosticCodes[number])
+      ||!Number.isSafeInteger(body.elapsedMs)||Number(body.elapsedMs)<0||Number(body.elapsedMs)>300000)
+      throw new PosApiError(400,"POS_VALIDATION_ERROR","Diagnóstico de impresión inválido.");
+    const operator=await requireRetailPermission(c,"SELL");
+    if(!operator)throw new PosApiError(403,"POS_PERMISSION_REQUIRED","Selecciona un operador.");
+    const jobId=uuidValue(body.jobId,"jobId");
+    if(!jobId)throw new PosApiError(400,"POS_VALIDATION_ERROR","Solicitud de impresión inválida.");
+    const job=await c.admin.from("pos_terminal_print_jobs").select("id,kind,sale_id")
+      .eq("id",jobId).eq("terminal_id",terminalId).eq("brand_slug",c.brand.slug)
+      .eq("host_user_id",c.user.userId).eq("staff_id",operator.staff.id).maybeSingle();
+    if(job.error||!job.data||!job.data.sale_id||!["receipt","drawer"].includes(job.data.kind))
+      throw new PosApiError(404,"POS_NOT_FOUND","Solicitud no disponible.");
+    logPrintStage(jobId,body.stage as string,body.code as string,Number(body.elapsedMs),"client");
+    return ok({recorded:true});
+  }
   if(body.action === "cash-close" || body.action === "cash-close-reprint") {
     const sessionId = uuidValue(body.cashSessionId, "cashSessionId") as string;
     const copy = body.action === "cash-close-reprint";
@@ -174,9 +235,13 @@ export async function POST(request:Request) {
     if(body.action === "result") {
       if(!["spooled","failed","uncertain"].includes(String(body.status)))throw new PosApiError(400,"POS_VALIDATION_ERROR","Resultado inválido.");
       if(!["requested","dispatched"].includes(job.status) || job.status==="requested" && body.status!=="failed")throw new PosApiError(409,"POS_WEB_CONFLICT","La solicitud no admite ese resultado.");
-      const state=job.status==="requested"?"failed":job.kind==="drawer" && body.status!=="spooled"?"uncertain":body.status;
-      const saved=await c.admin.from("pos_terminal_print_jobs").update({status:state,completed_at:new Date().toISOString()}).eq("id",job.id).eq("status",job.status);
+      // Once signed/dispatched, a rejected bridge call cannot prove that the
+      // receipt or drawer command did not reach QZ or the system queue.
+      const state=job.status==="requested"?"failed":body.status==="spooled"?"spooled":"uncertain";
+      const saved=await c.admin.from("pos_terminal_print_jobs").update({status:state,completed_at:new Date().toISOString()}).eq("id",job.id).eq("status",job.status).select("id").maybeSingle();
       if(saved.error)throw new PosApiError(503,"POS_WEB_SAVE_FAILED","No se pudo registrar el resultado.");
+      if(!saved.data)throw new PosApiError(409,"POS_WEB_CONFLICT","La solicitud cambió; consulta su estado antes de reintentar.");
+      logPrintStage(job.id,"result",state==="spooled"?"OK":state==="uncertain"?"UNCERTAIN":"FAILED",Date.now()-receivedAt);
       return ok({recorded:true,physicalConfirmation:false});
     }
     if(job.payload.cashClose !== true) await requireRetailPermission(c,job.kind==="drawer" && !job.sale_id && !job.payload.orderPaymentId ? "DRAWER" : job.kind==="test" ? "SETTINGS" : job.kind==="reprint" ? "REPRINT" : "SELL");
@@ -193,14 +258,17 @@ export async function POST(request:Request) {
     if(claimed.error||!claimed.data)throw new PosApiError(409,"POS_WEB_CONFLICT","Esta orden ya fue enviada. No se repetirá automáticamente.");
     // Empty signature intentionally retains QZ's per-operation approval dialog.
     // All permissions, payload validation and (for printing) atomic dispatch run first.
-    if(manualTest)return ok({signature:"",manualApprovalRequired:true});
-    return ok({signature:signQzDigest(signing,digest)});
+    if(manualTest){logPrintStage(job.id,"authorization","OK",Date.now()-receivedAt);return ok({signature:"",manualApprovalRequired:true});}
+    const signature=signQzDigest(signing,digest);
+    logPrintStage(job.id,"authorization","OK",Date.now()-receivedAt);
+    return ok({signature});
   }
   const action=String(body.action);
   if(!["automatic","reprint","test","drawer"].includes(action)) throw new PosApiError(400,"POS_VALIDATION_ERROR","Operación inválida.");
+  if(body.testLength!==undefined && (action!=="test" || (body.testLength!=="short" && body.testLength!=="long")))throw new PosApiError(400,"POS_VALIDATION_ERROR","Tipo de prueba inválido.");
   const staff=await requireRetailPermission(c,action==="automatic"?"SELL":action==="reprint"?"REPRINT":action==="drawer"?"DRAWER":"SETTINGS");
   if(!staff) throw new PosApiError(403,"POS_PERMISSION_REQUIRED","Disponible para comercio.");
-  if(action==="automatic" && !manualTest && !signing.health.ready)return ok({jobs:[],unavailable:true});
+  if(action==="automatic" && !manualTest && !signing.health.ready)return ok({jobs:[],unavailable:true,diagnostic:{ticket:settings.autoPrint?"SIGNING_UNAVAILABLE":"AUTO_DISABLED",signingCode:signing.health.code}});
   type ConfirmedSale=ThermalSale & {id:string;status:string;cash_session_id:string;location_id:string;cashier_staff_id:string|null;customer_id?:string|null};
   let sale: ConfirmedSale|null=null;
   let cashier=staff.staff.name;
@@ -230,14 +298,38 @@ export async function POST(request:Request) {
   const kinds=action==="automatic"&&sale?automaticOperations(settings,sale.payments):[action as "reprint"|"drawer"|"test"];
   const key=action==="automatic"?sale?.id:uuidValue(body.requestKey,"requestKey");
   const jobs=[];
+  let duplicateReceipt: {jobId?:string;jobStatus?:string;createdAt?:string;dispatchedAt?:string|null;completedAt?:string|null}|null=null;
   for(const kind of kinds) {
-    const testSale:ThermalSale={sale_number:"PRUEBA",sold_at:new Date().toISOString(),subtotal:100,discount_total:0,tax_total:0,total:100,currency:"MXN",items:[{product_name:"Prueba de impresión · acentos áéíóú ñ",variant_name:"Modelo de ejemplo · Color azul · Talla CH",sku:null,quantity:2,unit_price:50,line_total:100}],payments:[]};
+    const longTest=action==="test" && body.testLength==="long";
+    const testItems=longTest?Array.from({length:20},(_,i)=>({product_name:`Prueba ficticia ${String(i+1).padStart(2,"0")} · áéíóú ñ`,variant_name:"Línea de prueba sin venta",sku:null,quantity:1,unit_price:5,line_total:5})):[{product_name:"Prueba de impresión · acentos áéíóú ñ",variant_name:"Modelo de ejemplo · Color azul · Talla CH",sku:null,quantity:2,unit_price:50,line_total:100}];
+    const testSale:ThermalSale={sale_number:longTest?"PRUEBA LARGA":"PRUEBA",sold_at:new Date().toISOString(),subtotal:100,discount_total:0,tax_total:0,total:100,currency:"MXN",items:testItems,payments:[]};
     const data=kind==="drawer"?[{type:"raw",format:"command",flavor:"hex",data:drawerCommand(settings.profile)}]:qzReceiptData(thermalReceipt(sale||testSale,brand.data?.display_name||c.brand.slug,cashier,settings.width,{copy:kind==="reprint",test:!sale,customer:customerName,showSku:settings.showSku,paymentHistory:settings.paymentHistory}),settings);
     const payload={printer:settings.printer,width:settings.width,receiptMode:settings.receiptMode||"driver",data};
     const inserted=await c.admin.from("pos_terminal_print_jobs").insert({brand_slug:c.brand.slug,terminal_id:terminalId,host_user_id:c.user.userId,staff_id:staff.staff.id,sale_id:sale?.id??null,cash_session_id:cashSession,kind,reason:reason||null,dedupe_key:`${key}:${kind}`,payload}).select("id,payload,kind").single();
-    if(inserted.error?.code==="23505")continue;
+    if(inserted.error?.code==="23505"){
+      if(action==="automatic"&&kind==="receipt"){
+        // The unique key is brand-wide. An existing job may belong to a
+        // different user or terminal, so expose details only after all scopes
+        // match; no receipt payload or customer information is read here.
+        const existing=await c.admin.from("pos_terminal_print_jobs").select("id,status,created_at,dispatched_at,completed_at")
+          .eq("brand_slug",c.brand.slug).eq("terminal_id",terminalId).eq("host_user_id",c.user.userId)
+          .eq("staff_id",staff.staff.id).eq("dedupe_key",`${key}:${kind}`).maybeSingle();
+        const row=existing.error?null:existing.data;
+        duplicateReceipt=row && typeof row.id==="string" && ["requested","dispatched","spooled","failed","uncertain"].includes(row.status)
+          ?{jobId:row.id,jobStatus:row.status,createdAt:row.created_at,dispatchedAt:row.dispatched_at??null,completedAt:row.completed_at??null}:{};
+      }
+      continue;
+    }
     if(inserted.error||!inserted.data)throw new PosApiError(503,"POS_WEB_SAVE_FAILED","No se pudo registrar la solicitud. La venta no se modifica.");
     jobs.push(inserted.data);
+    if(action==="automatic")logPrintStage(inserted.data.id,"registration","OK",Date.now()-receivedAt);
+  }
+  if(action==="automatic"){
+    const receipt=jobs.find(job=>job.kind==="receipt");
+    const diagnostic=receipt?{ticket:"CREATED",jobId:receipt.id}
+      :!settings.autoPrint?{ticket:"AUTO_DISABLED"}
+      :{ticket:"ALREADY_REGISTERED",...(duplicateReceipt??{})};
+    return ok({jobs,diagnostic});
   }
   return ok({jobs});
  }catch(e){return handlePosError(e);}

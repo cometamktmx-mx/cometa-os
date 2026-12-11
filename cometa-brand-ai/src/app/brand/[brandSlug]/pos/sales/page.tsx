@@ -211,21 +211,32 @@ export default function PosSalesPage() {
   >(null);
   const [printing,setPrinting]=useState(false);
   const printingRef=useRef(false);
+  const [browserPrinting,setBrowserPrinting]=useState(false);
+  const browserPrintingRef=useRef(false);
   const pendingAutoPrintSaleId = useRef<string | null>(null);
+  const printBrowserCopy = useCallback(async (sale: Sale, fromFallback=false) => {
+    if(browserPrintingRef.current||(!fromFallback&&printingRef.current))return;
+    if(!window.confirm("Comprueba la impresora y la cola de Windows. Una orden anterior podría salir más tarde y producir otra copia. ¿Abrir la copia de esta venta en el navegador?"))return;
+    browserPrintingRef.current=true;setBrowserPrinting(true);setError(null);
+    try{
+      const authorized=await apiRequest<SalesResponse & {receiptHtml?:string}>(`/api/pos/sales?brandSlug=${encodeURIComponent(brand.slug)}&saleId=${encodeURIComponent(sale.id)}&print=1`);
+      if(!authorized.sales?.some(row=>row.id===sale.id))throw new Error("No se pudo autorizar la impresión de esta venta.");
+      if(!authorized.receiptHtml)throw new Error("El servidor no devolvió el comprobante autorizado.");
+      await printBrowserReceipt(authorized.receiptHtml);
+    }catch(e){setError(e instanceof Error?e.message:"No se pudo abrir la copia en el navegador.");}
+    finally{browserPrintingRef.current=false;setBrowserPrinting(false);}
+  },[brand.slug]);
   const printSale = useCallback(async (sale: Sale) => {
-    if(printingRef.current)return;printingRef.current=true;setPrinting(true);setError(null);
+    if(printingRef.current||browserPrintingRef.current)return;printingRef.current=true;setPrinting(true);setError(null);
     try {
       if(isFoodProfile(profileCode)){window.print();return;}
       const terminal=await terminalRequest(brand.slug);
       if(terminal.ready || (terminal.manualTestAvailable && manualTestSelected(brand.slug))){
         await printOperation(brand.slug,{action:"reprint",saleId:sale.id,requestKey:crypto.randomUUID()});return;
       }
-      const authorized=await apiRequest<SalesResponse & {receiptHtml?:string}>(`/api/pos/sales?brandSlug=${encodeURIComponent(brand.slug)}&saleId=${encodeURIComponent(sale.id)}&print=1`);
-      if(!authorized.sales?.some(row=>row.id===sale.id))throw new Error("No se pudo autorizar la impresión de esta venta.");
-      if(!authorized.receiptHtml)throw new Error("El servidor no devolvió el comprobante autorizado.");
-      await printBrowserReceipt(authorized.receiptHtml);
+      await printBrowserCopy(sale,true);
     }catch(e){setError(e instanceof Error?e.message:"No se pudo reimprimir.");}finally{printingRef.current=false;setPrinting(false);}
-  },[brand.slug,profileCode]);
+  },[brand.slug,profileCode,printBrowserCopy]);
 
 
   const loadSales =
@@ -620,7 +631,7 @@ export default function PosSalesPage() {
 
       {selectedSale ? (
         <SaleDetailModal
-          retail={!isFoodProfile(profileCode)} printError={error} printing={printing}
+          retail={!isFoodProfile(profileCode)} printError={error} printing={printing} browserPrinting={browserPrinting}
           sale={selectedSale}
           branding={branding}
           onClose={() =>
@@ -629,6 +640,7 @@ export default function PosSalesPage() {
           onPrint={() =>
             void printSale(selectedSale)
           }
+          onBrowserPrint={() => void printBrowserCopy(selectedSale)}
         />
       ) : null}
     </PosPage>
@@ -791,17 +803,18 @@ function SaleRow({
 }
 
 function SaleDetailModal({
-  retail,printError,printing,
+  retail,printError,printing,browserPrinting,
   sale,
   branding,
   onClose,
-  onPrint,
+  onPrint,onBrowserPrint,
 }: {
-  retail:boolean;printError:string|null;printing:boolean;
+  retail:boolean;printError:string|null;printing:boolean;browserPrinting:boolean;
   sale: Sale;
   branding: Branding | null;
   onClose: () => void;
   onPrint: () => void;
+  onBrowserPrint: () => void;
 }) {
   const totalTendered =
     sale.payments.reduce(
@@ -1172,7 +1185,7 @@ function SaleDetailModal({
             branding={branding}
           />
         </div>
-        {retail&&<footer className="col-span-full shrink-0 border-t border-white/15 bg-[var(--pos-panel-raised)] p-3 print:hidden">{printError&&<p role="alert" className="mb-2 text-sm text-rose-300">{printError} Venta conservada. Puedes reintentar la copia.</p>}<div className="flex items-center justify-between gap-3"><strong>Total {formatMoney(sale.total,sale.currency)}</strong><button disabled={printing} onClick={onPrint} className="rounded-lg bg-cyan-300 px-4 py-3 font-semibold text-slate-950 disabled:opacity-40">{printing?"Enviando copia...":"Reimprimir ticket"}</button></div></footer>}
+        {retail&&<footer className="col-span-full shrink-0 border-t border-white/15 bg-[var(--pos-panel-raised)] p-3 print:hidden">{printError&&<p role="alert" className="mb-2 text-sm text-rose-300">{printError} Venta conservada. Revisa la impresora y la cola antes de solicitar otra copia.</p>}<div className="flex flex-wrap items-center justify-between gap-3"><strong>Total {formatMoney(sale.total,sale.currency)}</strong><button type="button" disabled={browserPrinting||printing} onClick={onBrowserPrint} className="rounded-lg border border-white/30 px-4 py-3 font-semibold disabled:opacity-40">{browserPrinting?"Preparando copia...":"Imprimir desde navegador"}</button><button type="button" disabled={printing||browserPrinting} onClick={onPrint} className="rounded-lg bg-cyan-300 px-4 py-3 font-semibold text-slate-950 disabled:opacity-40">{printing?"Enviando copia...":"Reimprimir ticket"}</button></div></footer>}
       </div>
 
       <style jsx global>{`
