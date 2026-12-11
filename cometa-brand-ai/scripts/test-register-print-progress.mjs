@@ -68,12 +68,18 @@ assert.match(history,/max-h-40 overflow-y-auto/,'numerous warnings are constrain
 assert.match(history,/Avisos y trabajos de impresión pendientes/);assert.match(history,/Comprobar impresora|Nuevo detalle seguro/);assert.match(history,/Archivar aviso/);
 assert.match(history,/<details/,'successes remain folded in a bounded history');assert.doesNotMatch(history,/Otra persona/,'other operator scope is not rendered');
 assert.match(source,/entries=\{Object\.values\(salePrints\)\.filter\(entry=>entry\.scope===printScope\)\}/);
+const recoveredHistory=renderToStaticMarkup(React.createElement(SalePrintHistory,{entries:[],brandSlug:'fixture',holdReference:'protected-job',onArchive(){}}));
+assert.match(recoveredHistory,/protected-job/,'a new operator or reload must see the protected job even without local sale history');
+assert.match(recoveredHistory,/\/brand\/fixture\/pos\/settings\/terminal/,'the action opens Terminal in the same brand');
+assert.match(source,/printHoldState\?\.brand===brand\.slug\?printHoldState\.reference:null/,'do not expose a reference retained from another brand');
 const sale={id:A,sale_number:'Folio A',total:10,points_redeemed:0,points_earned:0,tier_multiplier:1,tier_promoted:false,tier_after:null,reward_source:null,loyalty_discount:0,visits_earned:0,loyalty_balance:null,visit_unlocks_created:[],payment_applied:10,payment_received:10,change_due:0,tax_total:0};
 const render=progress=>renderToStaticMarkup(React.createElement(SaleSuccessModal,{sale,currency:'MXN',customerName:null,printProgress:progress,onPrint(){},onClose(){}}));
 const uncertain=render(item(A,'uncertain','Resultado incierto: comprueba la impresora'));
 assert.match(uncertain,/Venta completada|Ticket de esta venta/);
 assert.match(uncertain,/Resultado incierto: comprueba la impresora/);
 assert.match(uncertain,/Ver venta/);
+const protectedModal=renderToStaticMarkup(React.createElement(SaleSuccessModal,{sale,brandSlug:'fixture',holdReference:'protected-job',currency:'MXN',customerName:null,printProgress:item(A,'not_sent','No se envió'),onPrint(){},onClose(){}}));
+assert.match(protectedModal,/Trabajo con protección: protected-job/);assert.match(protectedModal,/Revisar protección en Terminal/);assert.match(protectedModal,/Revisar no envía una impresión/);
 const sent=render(item(A,'spooled','Ticket enviado a la cola'));
 assert.match(sent,/Ticket enviado a la cola/);
 assert.match(sent,/salida física todavía no está confirmada/);

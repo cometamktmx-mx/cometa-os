@@ -1,6 +1,6 @@
 "use client";
 import {isFoodProfile} from "@/lib/pos/surface-policy";
-import {printOperation,terminalRequest,manualTestSelected,printBrowserReceipt} from "@/lib/pos/thermal-client";
+import {printOperation,terminalRequest,manualTestSelected,printBrowserReceipt,thermalUncertaintyReference} from "@/lib/pos/thermal-client";
 
 import {
   useCallback,
@@ -10,6 +10,7 @@ import {
   useState,
 } from "react";
 import { usePosContext } from "../../components/pos-shell";
+import { buildPosHref } from "../../components/pos-sidebar";
 import { PosIcon } from "../../components/pos-icons";
 import {
   PosBadge,
@@ -212,6 +213,9 @@ export default function PosSalesPage() {
   const [printing,setPrinting]=useState(false);
   const printingRef=useRef(false);
   const [browserPrinting,setBrowserPrinting]=useState(false);
+  const [printHoldState,setPrintHoldState]=useState<{brand:string;reference:string|null}|null>(null);
+  const printHoldReference=printHoldState?.brand===brand.slug?printHoldState.reference:null;
+  useEffect(()=>{const refresh=()=>setPrintHoldState({brand:brand.slug,reference:thermalUncertaintyReference(brand.slug)});refresh();window.addEventListener("focus",refresh);window.addEventListener("storage",refresh);return()=>{window.removeEventListener("focus",refresh);window.removeEventListener("storage",refresh);};},[brand.slug]);
   const browserPrintingRef=useRef(false);
   const pendingAutoPrintSaleId = useRef<string | null>(null);
   const printBrowserCopy = useCallback(async (sale: Sale, fromFallback=false) => {
@@ -232,10 +236,11 @@ export default function PosSalesPage() {
       if(isFoodProfile(profileCode)){window.print();return;}
       const terminal=await terminalRequest(brand.slug);
       if(terminal.ready || (terminal.manualTestAvailable && manualTestSelected(brand.slug))){
+        if(!window.confirm("Una orden anterior todavía podría salir y producir otra copia. ¿Solicitar una reimpresión de esta venta guardada?"))return;
         await printOperation(brand.slug,{action:"reprint",saleId:sale.id,requestKey:crypto.randomUUID()});return;
       }
       await printBrowserCopy(sale,true);
-    }catch(e){setError(e instanceof Error?e.message:"No se pudo reimprimir.");}finally{printingRef.current=false;setPrinting(false);}
+    }catch(e){setError(e instanceof Error?e.message:"No se pudo reimprimir.");}finally{setPrintHoldState({brand:brand.slug,reference:thermalUncertaintyReference(brand.slug)});printingRef.current=false;setPrinting(false);}
   },[brand.slug,profileCode,printBrowserCopy]);
 
 
@@ -631,7 +636,7 @@ export default function PosSalesPage() {
 
       {selectedSale ? (
         <SaleDetailModal
-          retail={!isFoodProfile(profileCode)} printError={error} printing={printing} browserPrinting={browserPrinting}
+          retail={!isFoodProfile(profileCode)} printError={error} printing={printing} browserPrinting={browserPrinting} brandSlug={brand.slug} holdReference={printHoldReference}
           sale={selectedSale}
           branding={branding}
           onClose={() =>
@@ -802,14 +807,19 @@ function SaleRow({
   );
 }
 
+function SalePrintRecoveryNotice({brandSlug,holdReference}:{brandSlug:string;holdReference:string|null}){
+  if(!holdReference)return null;
+  return <p role="status" className="mb-2 break-all text-sm text-amber-200">Trabajo con protección: {holdReference}. <a className="underline" href={buildPosHref(brandSlug,"settings/terminal")} target="_blank" rel="noopener noreferrer">Revisar protección en Terminal</a>. Revisar no envía una impresión; una orden anterior aún podría salir.</p>;
+}
+
 function SaleDetailModal({
-  retail,printError,printing,browserPrinting,
+  retail,printError,printing,browserPrinting,brandSlug,holdReference,
   sale,
   branding,
   onClose,
   onPrint,onBrowserPrint,
 }: {
-  retail:boolean;printError:string|null;printing:boolean;browserPrinting:boolean;
+  retail:boolean;printError:string|null;printing:boolean;browserPrinting:boolean;brandSlug:string;holdReference:string|null;
   sale: Sale;
   branding: Branding | null;
   onClose: () => void;
@@ -1185,7 +1195,7 @@ function SaleDetailModal({
             branding={branding}
           />
         </div>
-        {retail&&<footer className="col-span-full shrink-0 border-t border-white/15 bg-[var(--pos-panel-raised)] p-3 print:hidden">{printError&&<p role="alert" className="mb-2 text-sm text-rose-300">{printError} Venta conservada. Revisa la impresora y la cola antes de solicitar otra copia.</p>}<div className="flex flex-wrap items-center justify-between gap-3"><strong>Total {formatMoney(sale.total,sale.currency)}</strong><button type="button" disabled={browserPrinting||printing} onClick={onBrowserPrint} className="rounded-lg border border-white/30 px-4 py-3 font-semibold disabled:opacity-40">{browserPrinting?"Preparando copia...":"Imprimir desde navegador"}</button><button type="button" disabled={printing||browserPrinting} onClick={onPrint} className="rounded-lg bg-cyan-300 px-4 py-3 font-semibold text-slate-950 disabled:opacity-40">{printing?"Enviando copia...":"Reimprimir ticket"}</button></div></footer>}
+        {retail&&<footer className="col-span-full shrink-0 border-t border-white/15 bg-[var(--pos-panel-raised)] p-3 print:hidden">{printError&&<p role="alert" className="mb-2 text-sm text-rose-300">{printError} Venta conservada. Revisa la impresora y la cola antes de solicitar otra copia.</p>}<SalePrintRecoveryNotice brandSlug={brandSlug} holdReference={holdReference}/><div className="flex flex-wrap items-center justify-between gap-3"><strong>Total {formatMoney(sale.total,sale.currency)}</strong><button type="button" disabled={browserPrinting||printing} onClick={onBrowserPrint} className="rounded-lg border border-white/30 px-4 py-3 font-semibold disabled:opacity-40">{browserPrinting?"Preparando copia...":"Imprimir desde navegador"}</button><button type="button" disabled={printing||browserPrinting} onClick={onPrint} className="rounded-lg bg-cyan-300 px-4 py-3 font-semibold text-slate-950 disabled:opacity-40">{printing?"Enviando copia...":"Reimprimir ticket"}</button></div></footer>}
       </div>
 
       <style jsx global>{`

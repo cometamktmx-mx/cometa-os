@@ -24,13 +24,14 @@ assert.equal(permissions.retailExpired(permissions.RETAIL_DEFAULTS.ADMIN,new Dat
 assert.equal(permissions.retailExpired(['SETTINGS'],new Date(now-600000).toISOString(),now),true,'custom administrative privilege expires after suspension');
 const membership={role:'owner',permissions:['pos.sale.create']};let allowed=new Set(Object.keys(permissions.RETAIL_PERMISSIONS));
 class ApiError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
-const staff={id:crypto.randomUUID(),name:'Operador sintético'},terminalId=crypto.randomUUID(),brand='fixture';
+let staffSessionId=crypto.randomUUID();
+const staff={id:crypto.randomUUID(),name:'Operador sintético',role:'CASHIER'},terminalId=crypto.randomUUID(),brand='fixture';
 const sale={id:crypto.randomUUID(),brand_slug:brand,status:'completed',location_id:'location',cashier_staff_id:staff.id,cash_session_id:crypto.randomUUID(),sale_number:'FIXTURE',sold_at:new Date().toISOString(),subtotal:100,discount_total:0,tax_total:0,total:100,currency:'MXN',items:[{product_name:'<script>bad()</script>',variant_name:'M',sku:'0001',quantity:1,unit_price:100,line_total:100}],payments:cash};
 const tables={pos_terminal_print_settings:[{id:terminalId,brand_slug:brand,host_user_id:'host',config:conf}],pos_terminal_print_jobs:[],pos_sales:[sale],pos_staff:[{...staff,brand_slug:brand}],pos_branding:[{brand_slug:brand,display_name:'Fixture'}]};
-let simulateResultRace=false,sessionActive=true,cashAllowed=true,cashChecks=[];
-function from(table){assert.ok(table in tables,table);let filters=[],operation='read',value,projection='';const query={select(v){projection=v||'';return query},order(){return query},eq(k,v){filters.push(r=>r[k]===v);return query},maybeSingle(){return exec(false)},single(){return exec(true)},insert(v){operation='insert';value=v;return query},update(v){operation='update';value=v;return query},then(ok,fail){return exec(false,true).then(ok,fail)}};async function exec(single,many=false){if(simulateResultRace&&table==='pos_terminal_print_jobs'&&operation==='update'&&'completed_at'in value){const target=tables[table].find(r=>filters.every(f=>f(r)));if(target)target.status='spooled';simulateResultRace=false;}let rows=tables[table].filter(r=>filters.every(f=>f(r)));if(operation==='insert'){if(tables[table].some(r=>r.brand_slug===value.brand_slug&&r.dedupe_key===value.dedupe_key))return{error:{code:'23505'},data:null};rows=[{id:crypto.randomUUID(),created_at:new Date().toISOString(),status:'requested',...value}];tables[table].push(...rows);}if(operation==='update')rows.forEach(r=>Object.assign(r,value));if(projection.includes('cash_close:payload->>cashClose'))rows=rows.map(r=>({...r,cash_close:String(r.payload?.cashClose??''),cash_close_copy:String(r.payload?.cashCloseCopy??''),order_payment_id:r.payload?.orderPaymentId??null}));return{data:many?rows:rows[0]??null,error:single&&!rows.length?{code:'missing'}:null}}return query;}
+let simulateResultRace=false,sessionActive=true,cashAllowed=true,cashChecks=[],jobLookupError=false,posMode="RETAIL",foodAllowed=new Set(["SALE_CHARGE","CASH_OPERATE"]);
+function from(table){assert.ok(table in tables,table);let filters=[],operation='read',value,projection='';const query={select(v){projection=v||'';return query},order(){return query},eq(k,v){filters.push(r=>r[k]===v);return query},maybeSingle(){return exec(false)},single(){return exec(true)},insert(v){operation='insert';value=v;return query},update(v){operation='update';value=v;return query},then(ok,fail){return exec(false,true).then(ok,fail)}};async function exec(single,many=false){if(jobLookupError&&table==='pos_terminal_print_jobs'&&operation==='read')return{data:null,error:{code:'fixture'}};if(simulateResultRace&&table==='pos_terminal_print_jobs'&&operation==='update'&&'completed_at'in value){const target=tables[table].find(r=>filters.every(f=>f(r)));if(target)target.status='spooled';simulateResultRace=false;}let rows=tables[table].filter(r=>filters.every(f=>f(r)));if(operation==='insert'){if(tables[table].some(r=>r.brand_slug===value.brand_slug&&r.dedupe_key===value.dedupe_key))return{error:{code:'23505'},data:null};rows=[{id:crypto.randomUUID(),created_at:new Date().toISOString(),status:'requested',...value}];tables[table].push(...rows);}if(operation==='update')rows.forEach(r=>Object.assign(r,value));if(projection.includes('cash_close:payload->>cashClose'))rows=rows.map(r=>({...r,cash_close:String(r.payload?.cashClose??''),cash_close_copy:String(r.payload?.cashCloseCopy??''),order_payment_id:r.payload?.orderPaymentId??null}));return{data:many?rows:rows[0]??null,error:single&&!rows.length?{code:'missing'}:null}}return query;}
 const context={brand:{slug:brand},user:{userId:'host',isAdmin:true},membership,admin:{from}};
-const server={requirePosContext:async()=>context,getBrandSlugFromUrl:()=>brand,readJsonBody:r=>r.json(),uuidValue:v=>v,PosApiError:ApiError,ok:value=>Response.json({ok:true,...value}),handlePosError:e=>Response.json({error:e.message},{status:e.status||500})};
+const server={requirePosContext:async()=>context,getBrandSlugFromUrl:()=>brand,readJsonBody:r=>r.json(),uuidValue:v=>v,PosApiError:ApiError,ok:value=>Response.json({ok:true,...value}),handlePosError:e=>Response.json({error:e.message,code:e.code},{status:e.status||500})};
 const signing=load('src/lib/pos/qz-signing.ts',{'node:crypto':crypto});
 const fixture=testCertificate();
 const signerEnv={POS_QZ_CERTIFICATE:fixture.certificate,POS_QZ_PRIVATE_KEY:fixture.key,POS_QZ_TRUST_MODE:'managed-root',POS_QZ_MANAGED_BRAND:brand,POS_QZ_MANAGED_ORIGIN:'https://fixture.test'};
@@ -49,19 +50,49 @@ assert.equal(signing.qzSigningMaterial({...signerEnv,POS_QZ_MANAGED_BRAND:''},Da
 const raw=thermal.qzReceiptData('<html>á ñ</html>',{...conf,receiptMode:'epson-tm-t20ii'});
 assert.equal(raw[0].data,'1B40');assert.equal(raw[1].options.pageWidth,560);assert.equal(raw[2].data,'1D564200');assert.equal(raw.length,3);
 assert.equal(thermal.qzPrintOptions(80,'epson-tm-t20ii').density,8);
-const route=load('src/app/api/pos/terminal-print/route.ts',{'node:crypto':crypto,'@/lib/pos/qz-signing':signing,'@/lib/pos/server':server,'@/lib/pos/access':{requirePosCommercialAccess:async()=>{}},'@/lib/pos/staff-server':{getStaffSession:async()=>sessionActive?{staff,locationId:null}:null,requireStaffSession:async()=>{if(!sessionActive)throw new ApiError(401,'POS_STAFF_SESSION_REQUIRED','Selecciona un operador.');return{staff,locationId:null}},requireRetailPermission:async(_,permission)=>{if(!sessionActive||!allowed.has(permission))throw new ApiError(403,'denied','denied');return{staff,locationId:null}}},'@/lib/pos/thermal':thermal,'@/lib/pos/retail-orders':load('src/lib/pos/retail-orders.ts',{'./thermal':thermal}),'@/lib/pos/cash-close-server':{requireCashPrintAccess:async(_,id,copy)=>{cashChecks.push({id,copy});if(!cashAllowed)throw new ApiError(403,'denied','denied');return{operator:{staff}}},savedCashCloseReceipt:async()=>({})},'@/lib/pos/cash-close-receipt':{cashCloseReceiptHtml:()=>'<p>Fixture</p>'}});
+const route=load('src/app/api/pos/terminal-print/route.ts',{'node:crypto':crypto,'@/lib/pos/qz-signing':signing,'@/lib/pos/server':server,'@/lib/pos/access':{requirePosCommercialAccess:async()=>{}},'@/lib/pos/staff-shared':load('src/lib/pos/staff-shared.ts'),'@/lib/pos/staff-server':{getPosMode:async()=>posMode,getStaffSession:async()=>sessionActive?{id:staffSessionId,staff,locationId:null}:null,requireStaffSession:async(_,permission)=>{if(!sessionActive)throw new ApiError(401,'POS_STAFF_SESSION_REQUIRED','Selecciona un operador.');if(!foodAllowed.has(permission))throw new ApiError(403,'POS_STAFF_PERMISSION_REQUIRED','Sin permiso.');return{staff,locationId:null}},requireRetailPermission:async(_,permission)=>{if(!sessionActive||!allowed.has(permission))throw new ApiError(403,'denied','denied');return{staff,locationId:null}}},'@/lib/pos/thermal':thermal,'@/lib/pos/retail-orders':load('src/lib/pos/retail-orders.ts',{'./thermal':thermal}),'@/lib/pos/cash-close-server':{requireCashPrintAccess:async(_,id,copy)=>{cashChecks.push({id,copy});if(!cashAllowed)throw new ApiError(403,'denied','denied');return{operator:{staff}}},savedCashCloseReceipt:async()=>({})},'@/lib/pos/cash-close-receipt':{cashCloseReceiptHtml:()=>'<p>Fixture</p>'}});
 const post=body=>route.POST(new Request('https://fixture.test/api/pos/terminal-print',{method:'POST',headers:{origin:'https://fixture.test','content-type':'application/json'},body:JSON.stringify({terminalId,...body})}));
 const keys={privateKey:crypto.createPrivateKey(fixture.key),publicKey:crypto.createPublicKey(fixture.key)};Object.assign(process.env,signerEnv);
 let response=await post({action:'automatic',saleId:sale.id});assert.equal(response.status,200);let first=await response.json();assert.equal(first.jobs.length,2);assert.equal(first.diagnostic.ticket,'CREATED');assert.equal(first.diagnostic.jobId,first.jobs.find(j=>j.kind==='receipt').id);
 const inspect={action:'inspect',jobId:first.diagnostic.jobId};const jobsBeforeInspect=JSON.stringify(tables.pos_terminal_print_jobs);
-response=await post(inspect);assert.equal(response.status,200);const view=(await response.json()).inspection;assert.deepEqual(Object.keys(view).sort(),['completedAt','createdAt','dispatchedAt','jobId','jobStatus','kind']);assert.equal(view.jobStatus,'requested');assert.equal(view.kind,'receipt');assert.equal(JSON.stringify(tables.pos_terminal_print_jobs),jobsBeforeInspect,'inspection does not mutate');
-assert.equal((await post({...inspect,payload:'PRIVATE'})).status,400);sessionActive=false;assert.equal((await post(inspect)).status,403);sessionActive=true;
-const inspectStaff=staff.id;staff.id=crypto.randomUUID();assert.equal((await post(inspect)).status,404,'inspection denies other operator');staff.id=inspectStaff;
+response=await post(inspect);assert.equal(response.status,200);const view=(await response.json()).inspection;assert.deepEqual(Object.keys(view).sort(),['actorId','completedAt','createdAt','dispatchedAt','jobId','jobStatus','kind','sessionBinding']);assert.equal(view.sessionBinding,crypto.createHash('sha256').update(staffSessionId).digest('hex'));assert.equal(view.jobStatus,'requested');assert.equal(view.kind,'receipt');assert.equal(JSON.stringify(tables.pos_terminal_print_jobs),jobsBeforeInspect,'inspection does not mutate');
+assert.equal((await post({...inspect,payload:'PRIVATE'})).status,400);sessionActive=false;assert.equal((await post(inspect)).status,401);sessionActive=true;
+const inspectStaff=staff.id;staff.id=crypto.randomUUID();
+let denied=await post(inspect);assert.equal(denied.status,403,'inspection denies other operator');assert.equal((await denied.json()).code,'POS_PRINT_RECOVERY_FORBIDDEN');
+const supervisorId=staff.id;staff.role='MANAGER';response=await post(inspect);assert.equal(response.status,200);assert.equal((await response.json()).inspection.actorId,supervisorId);
+assert.equal((await post({action:'acknowledge',jobId:inspect.jobId})).status,400,'explicit review required');
+const expectedBinding=crypto.createHash('sha256').update(staffSessionId).digest('hex');
+assert.equal((await post({action:'acknowledge',jobId:inspect.jobId,reviewConfirmed:true})).status,400,'session binding is mandatory');
+const beforeChangedSessionLogs=diagnosticLogs.length,previousSession=staffSessionId;staffSessionId=crypto.randomUUID();
+response=await post({action:'acknowledge',jobId:inspect.jobId,reviewConfirmed:true,sessionBinding:expectedBinding});assert.equal(response.status,409);assert.equal((await response.json()).code,'POS_PRINT_RECOVERY_SESSION_CHANGED');assert.equal(diagnosticLogs.length,beforeChangedSessionLogs,'changed session is never logged as acknowledgement');staffSessionId=previousSession;
+const jobsBeforeAck=JSON.stringify(tables.pos_terminal_print_jobs);response=await post({action:'acknowledge',jobId:inspect.jobId,reviewConfirmed:true,sessionBinding:expectedBinding});assert.equal(response.status,200);const ackView=(await response.json()).inspection;assert.equal(ackView.actorId,supervisorId);assert.equal(ackView.sessionBinding,crypto.createHash('sha256').update(staffSessionId).digest('hex'));assert.equal(JSON.stringify(tables.pos_terminal_print_jobs),jobsBeforeAck,'acknowledgement never modifies or resends job');
+const audit=diagnosticLogs.at(-1);assert.equal(audit[0],'POS_PRINT_RECOVERY');assert.equal(audit[1].actorStaffId,supervisorId);assert.equal(audit[1].ownerStaffId,inspectStaff);assert.equal(audit[1].jobId,inspect.jobId);assert.equal(audit[1].result,'REVIEW_ACKNOWLEDGED');
+allowed.delete('SELL');assert.equal((await post({action:'acknowledge',jobId:inspect.jobId,reviewConfirmed:true,sessionBinding:expectedBinding})).status,403,'supervisor still requires job permission');allowed.add('SELL');
+staff.id=inspectStaff;staff.role='CASHIER';
+jobLookupError=true;response=await post(inspect);assert.equal(response.status,503);assert.equal((await response.json()).code,'POS_PRINT_JOB_LOOKUP_FAILED');jobLookupError=false;
+response=await post({...inspect,jobId:crypto.randomUUID()});assert.equal(response.status,404);assert.equal((await response.json()).code,'POS_PRINT_JOB_UNAVAILABLE');
+const setting=tables.pos_terminal_print_settings.pop();response=await post(inspect);assert.equal(response.status,404);assert.equal((await response.json()).code,'POS_PRINT_TERMINAL_UNAVAILABLE');tables.pos_terminal_print_settings.push(setting);
+
 allowed.delete('SELL');assert.equal((await post(inspect)).status,403,'inspection requires job permission');allowed.add('SELL');
 const inspectJob=tables.pos_terminal_print_jobs.find(j=>j.id===inspect.jobId);const inspectPayload=inspectJob.payload;inspectJob.payload={cashClose:true,cashCloseCopy:true};inspectJob.cash_session_id=crypto.randomUUID();cashAllowed=false;assert.equal((await post(inspect)).status,403,'cash close uses canonical access');cashAllowed=true;assert.equal((await post(inspect)).status,200);assert.equal(cashChecks.at(-1).copy,true);inspectJob.payload=inspectPayload;inspectJob.cash_session_id=sale.cash_session_id;
 const inspectSnapshot={kind:inspectJob.kind,sale_id:inspectJob.sale_id,brand_slug:inspectJob.brand_slug,host_user_id:inspectJob.host_user_id,terminal_id:inspectJob.terminal_id,payload:inspectJob.payload};
 for(const field of ['brand_slug','host_user_id','terminal_id']){inspectJob[field]=crypto.randomUUID();assert.equal((await post(inspect)).status,404,`inspection denies another ${field}`);inspectJob[field]=inspectSnapshot[field]}
 for(const [kind,saleId,payload,permission] of [['test',null,{},'SETTINGS'],['reprint',sale.id,{},'REPRINT'],['drawer',null,{},'DRAWER'],['drawer',null,{orderPaymentId:crypto.randomUUID()},'SELL']]){Object.assign(inspectJob,{kind,sale_id:saleId,payload});allowed.delete(permission);assert.equal((await post(inspect)).status,403,`inspection requires ${permission} for ${kind}`);allowed.add(permission);assert.equal((await post(inspect)).status,200)}Object.assign(inspectJob,inspectSnapshot);
+// FOOD preserves the existing own-job contract, but other operators' jobs
+// additionally require supervisor role and the canonical permission by kind.
+posMode='RESTAURANT';foodAllowed.delete('SALE_CHARGE');assert.equal((await post(inspect)).status,200,'FOOD own receipt retains active-operator contract');
+Object.assign(inspectJob,{kind:'drawer',sale_id:null,payload:{}});foodAllowed.delete('CASH_OPERATE');assert.equal((await post(inspect)).status,200,'FOOD own drawer retains active-operator contract');
+Object.assign(inspectJob,{kind:'test',sale_id:null,payload:{}});assert.equal((await post(inspect)).status,200,'FOOD own test retains active-operator contract');
+Object.assign(inspectJob,{kind:'receipt',sale_id:sale.id,payload:{cashClose:true},cash_session_id:sale.cash_session_id});cashAllowed=false;assert.equal((await post(inspect)).status,403,'FOOD own cash-close still requires canonical access');cashAllowed=true;
+Object.assign(inspectJob,inspectSnapshot);const foodOwner=inspectJob.staff_id;inspectJob.staff_id=crypto.randomUUID();
+assert.equal((await post(inspect)).status,403,'FOOD cashier cannot inspect other operator');staff.role='MANAGER';
+assert.equal((await post(inspect)).status,403,'FOOD supervisor still needs SALE_CHARGE');foodAllowed.add('SALE_CHARGE');assert.equal((await post(inspect)).status,200);
+Object.assign(inspectJob,{kind:'drawer',sale_id:null,payload:{}});assert.equal((await post(inspect)).status,403,'FOOD supervisor needs CASH_OPERATE for drawer');foodAllowed.add('CASH_OPERATE');assert.equal((await post(inspect)).status,200);
+Object.assign(inspectJob,{kind:'test',sale_id:null,payload:{}});assert.equal((await post(inspect)).status,200,'FOOD supervisor may inspect other test');
+Object.assign(inspectJob,inspectSnapshot,{staff_id:foodOwner});staff.role='CASHIER';posMode='RETAIL';
+const ownership=inspectJob.staff_id;inspectJob.staff_id=crypto.randomUUID();assert.equal((await post({action:'acknowledge',jobId:inspect.jobId,reviewConfirmed:true,sessionBinding:expectedBinding})).status,403,'cashier cannot acknowledge another actor');inspectJob.staff_id=ownership;
+assert.equal((await post({action:'acknowledge',jobId:inspect.jobId,reviewConfirmed:false})).status,400,'confirmation cannot be omitted or false');
+assert.equal((await post({action:'acknowledge',jobId:inspect.jobId,reviewConfirmed:true,sessionBinding:expectedBinding,supervisor:true})).status,400,'client cannot grant supervisor authority');
 const event={action:'diagnostic',jobId:first.diagnostic.jobId,stage:'connection',code:'TIMEOUT',elapsedMs:1234};
 const originalEventCount=diagnosticLogs.length, originalJobs=JSON.stringify(tables.pos_terminal_print_jobs);
 response=await post(event);assert.equal(response.status,200);assert.equal(JSON.stringify(tables.pos_terminal_print_jobs),originalJobs,'diagnostic is read-only');
@@ -170,6 +201,42 @@ const jobsBefore=tables.pos_terminal_print_jobs.length;
 await client.printOperation(brand,{action:'reprint',saleId:sale.id,requestKey:crypto.randomUUID()});
 assert.equal(tables.pos_terminal_print_jobs.length,jobsBefore+1);assert.equal(tables.pos_terminal_print_jobs.at(-1).status,'spooled');
 assert.equal(wireCalls,2);client.selectManualTest(brand,false);
+
+// Integration of the real browser client and real handler over the in-memory
+// transport above. A legacy profile marker belongs to A. B cannot recover it;
+// a separately authenticated supervisor can acknowledge only that work. No QZ
+// call, sale, drawer or mutation of the original job occurs during recovery.
+const operatorA=staff.id,originalRole=staff.role,originalSession=staffSessionId;
+const fixtureB=crypto.randomUUID(),fixtureSupervisor=crypto.randomUUID();
+const legacyJob=tables.pos_terminal_print_jobs.find(j=>j.id===first.diagnostic.jobId);
+assert.equal(legacyJob.staff_id,operatorA);assert.equal(legacyJob.status,'uncertain');
+const originalJob=JSON.stringify(legacyJob),originalSale=JSON.stringify(sale);
+const originalWireCalls=wireCalls,originalJobCount=tables.pos_terminal_print_jobs.length;
+const holdKey='cometa:qz-uncertain:v1';
+browserStorage.setItem(holdKey,JSON.stringify({brand,terminalId,jobId:legacyJob.id}));
+staff.id=fixtureB;staff.role='CASHIER';staffSessionId=crypto.randomUUID();
+await assert.rejects(client.prepareThermalReview(brand),e=>e.code==='RECOVERY_PERMISSION');
+assert.equal(client.thermalUncertaintyReference(brand),legacyJob.id);
+staff.id=fixtureSupervisor;staff.role='MANAGER';staffSessionId=crypto.randomUUID();
+const preparedReview=await client.prepareThermalReview(brand);
+assert.equal(preparedReview.jobId,legacyJob.id);assert.equal(client.thermalUncertaintyReference(brand),legacyJob.id);
+const acknowledged=await client.acknowledgeThermalUncertainty(brand,preparedReview.jobId,preparedReview.sessionBinding);
+assert.equal(acknowledged.jobStatus,'uncertain');assert.equal(browserStorage.getItem(holdKey),null);
+assert.equal(JSON.stringify(legacyJob),originalJob);assert.equal(JSON.stringify(sale),originalSale);
+assert.equal(wireCalls,originalWireCalls);assert.equal(tables.pos_terminal_print_jobs.length,originalJobCount);
+// After explicit review, B can deliberately prepare a fresh copy of the
+// existing synthetic sale. Preparing a job does not dispatch it or open cash.
+staff.id=fixtureB;staff.role='CASHIER';staffSessionId=crypto.randomUUID();
+response=await post({action:'reprint',saleId:sale.id,requestKey:crypto.randomUUID()});
+assert.equal(response.status,200);const nextJob=(await response.json()).jobs;
+assert.equal(nextJob.length,1);assert.equal(nextJob[0].kind,'reprint');assert.notEqual(nextJob[0].id,legacyJob.id);
+assert.equal(tables.pos_terminal_print_jobs.find(j=>j.id===nextJob[0].id).status,'requested');
+assert.equal(JSON.stringify(legacyJob),originalJob);assert.equal(JSON.stringify(sale),originalSale);assert.equal(wireCalls,originalWireCalls);
+tables.pos_terminal_print_jobs=tables.pos_terminal_print_jobs.filter(j=>j.id!==nextJob[0].id);
+staff.id=operatorA;staff.role=originalRole;staffSessionId=originalSession;
+assert.equal(tables.pos_terminal_print_jobs.length,originalJobCount);
+console.log('PASS integración cliente + handler: marcador legado de A, B denegado, supervisor autorizado, B prepara copia sin despacho; sin QZ, venta ni cajón. Base en memoria.');
+
 await assert.rejects(client.discoverPrinters(brand),/firma/);
 delete process.env.POS_QZ_MANUAL_TEST;delete process.env.VERCEL_ENV;
 console.log('PASS manual Preview opt-in: production denied, no silent fallback, permission and payload checks, one-shot dispatch, failure preserves sale. QZ dialogs/hardware not tested.');

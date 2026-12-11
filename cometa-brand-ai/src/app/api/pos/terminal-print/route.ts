@@ -3,7 +3,8 @@ import { cashCloseReceiptHtml } from "@/lib/pos/cash-close-receipt";
 import { createHash } from "node:crypto";
 import { getBrandSlugFromUrl, requirePosContext, readJsonBody, uuidValue, PosApiError, ok, handlePosError } from "@/lib/pos/server";
 import { requirePosCommercialAccess } from "@/lib/pos/access";
-import { getStaffSession, requireStaffSession, requireRetailPermission } from "@/lib/pos/staff-server";
+import { getStaffSession, getPosMode, requireStaffSession, requireRetailPermission } from "@/lib/pos/staff-server";
+import { staffHasAnyRole } from "@/lib/pos/staff-shared";
 import { automaticOperations, qzReceiptData, drawerCommand, thermalReceipt, samePrintOptions, type TerminalPrintConfig, type ThermalSale } from "@/lib/pos/thermal";
 import {retailOrderReceipt,type RetailOrder,type RetailPayment} from "@/lib/pos/retail-orders";
 
@@ -96,6 +97,7 @@ export async function POST(request:Request) {
   const found=await c.admin.from("pos_terminal_print_settings").select("config").eq("id",terminalId).eq("brand_slug",c.brand.slug).eq("host_user_id",c.user.userId).maybeSingle();
   if(found.error) throw new PosApiError(503,"POS_SCHEMA_NOT_READY","No se pudo consultar la terminal.");
   if(!found.data) {
+    if(body.action==="inspect" || body.action==="acknowledge") throw new PosApiError(404,"POS_PRINT_TERMINAL_UNAVAILABLE","Esta terminal no está disponible. Abre la configuración con el usuario y navegador habituales.");
     if(body.action==="automatic"){
       // Do not disclose terminal configuration to a session without an active
       // operator authorized to complete sales.
@@ -106,31 +108,50 @@ export async function POST(request:Request) {
     throw new PosApiError(400,"POS_VALIDATION_ERROR","Configura esta terminal primero.");
   }
   const settings=config(found.data.config);
-  if(body.action === "inspect") {
-    if(Object.keys(body).some(k=>!["action","terminalId","manualTest","jobId"].includes(k))
-      ||(body.manualTest!==undefined&&typeof body.manualTest!=="boolean"))
+  if(body.action === "inspect" || body.action === "acknowledge") {
+    const acknowledging=body.action === "acknowledge";
+    if(Object.keys(body).some(k=>!["action","terminalId","manualTest","jobId",...(acknowledging?["reviewConfirmed","sessionBinding"]:[])].includes(k))
+      ||(body.manualTest!==undefined&&typeof body.manualTest!=="boolean")
+      ||(acknowledging&&(body.reviewConfirmed!==true||typeof body.sessionBinding!=="string"||!/^[a-f0-9]{64}$/.test(body.sessionBinding))))
       throw new PosApiError(400,"POS_VALIDATION_ERROR","Consulta de impresión inválida.");
     const staff=await getStaffSession(c);
-    if(!staff)throw new PosApiError(403,"POS_STAFF_SESSION_REQUIRED","Selecciona un operador.");
+    if(!staff)throw new PosApiError(401,"POS_STAFF_SESSION_REQUIRED","Selecciona un operador.");
+    const sessionBinding=createHash("sha256").update(staff.id).digest("hex");
+    if(acknowledging&&body.sessionBinding!==sessionBinding)
+      throw new PosApiError(409,"POS_PRINT_RECOVERY_SESSION_CHANGED","La sesión del operador cambió. Vuelve a iniciar la revisión.");
     const jobId=uuidValue(body.jobId,"jobId");
     if(!jobId)throw new PosApiError(400,"POS_VALIDATION_ERROR","Solicitud de impresión inválida.");
-    // Only scalar flags needed for the existing authorization contract are read;
-    // no ticket contents, printer commands or customer data leave the database.
+    // Scope the lookup before examining ownership. Never read receipt contents.
     const result=await c.admin.from("pos_terminal_print_jobs")
-      .select("id,status,kind,sale_id,cash_session_id,created_at,dispatched_at,completed_at,cash_close:payload->>cashClose,cash_close_copy:payload->>cashCloseCopy,order_payment_id:payload->>orderPaymentId")
+      .select("id,status,kind,staff_id,sale_id,cash_session_id,created_at,dispatched_at,completed_at,cash_close:payload->>cashClose,cash_close_copy:payload->>cashCloseCopy,order_payment_id:payload->>orderPaymentId")
       .eq("id",jobId).eq("terminal_id",terminalId).eq("brand_slug",c.brand.slug)
-      .eq("host_user_id",c.user.userId).eq("staff_id",staff.staff.id).maybeSingle();
-    if(result.error||!result.data)throw new PosApiError(404,"POS_NOT_FOUND","Solicitud no disponible.");
+      .eq("host_user_id",c.user.userId).maybeSingle();
+    if(result.error)throw new PosApiError(503,"POS_PRINT_JOB_LOOKUP_FAILED","No se pudo consultar el trabajo. Conserva la protección e inténtalo de nuevo.");
+    if(!result.data)throw new PosApiError(404,"POS_PRINT_JOB_UNAVAILABLE","Trabajo no disponible para esta terminal. Conserva la protección y contacta a soporte.");
     const job=result.data;
+    if(job.staff_id!==staff.staff.id && !staffHasAnyRole(staff.staff,["ADMIN","MANAGER"]))
+      throw new PosApiError(403,"POS_PRINT_RECOVERY_FORBIDDEN","Solicita a un supervisor de esta terminal que revise el trabajo.");
     if(job.cash_close==="true")await requireCashPrintAccess(c,job.cash_session_id,job.cash_close_copy==="true");
-    else {
+    else if(await getPosMode(c)==="RETAIL") {
       await requireRetailPermission(c,"PRODUCTS_READ");
       await requireRetailPermission(c,job.kind==="drawer"&&!job.sale_id&&!job.order_payment_id?"DRAWER":job.kind==="test"?"SETTINGS":job.kind==="reprint"?"REPRINT":"SELL");
+    } else if(job.staff_id===staff.staff.id) {
+      // FOOD's existing inspection contract required only an active operator
+      // for their own work. Cash-close remains separately authorized above.
+    } else if(job.kind==="test") {
+      if(!staffHasAnyRole(staff.staff,["ADMIN","MANAGER"]))throw new PosApiError(403,"POS_STAFF_PERMISSION_REQUIRED","Se requiere un supervisor para revisar esta prueba.");
+    } else {
+      await requireStaffSession(c,job.kind==="drawer"&&!job.sale_id&&!job.order_payment_id?"CASH_OPERATE":"SALE_CHARGE");
     }
     if(!["requested","dispatched","spooled","failed","uncertain"].includes(job.status)
       ||!["receipt","drawer","test","reprint"].includes(job.kind))
       throw new PosApiError(409,"POS_WEB_CONFLICT","Estado de impresión no disponible.");
-    return ok({inspection:{jobId:job.id,jobStatus:job.status,kind:job.kind,createdAt:job.created_at,dispatchedAt:job.dispatched_at??null,completedAt:job.completed_at??null}});
+    if(acknowledging) {
+      // Acknowledgement is not a change to the job or proof of physical output.
+      // Structured audit contains only opaque identifiers and fixed values.
+      console.info("POS_PRINT_RECOVERY",{jobId:job.id,actorStaffId:staff.staff.id,ownerStaffId:job.staff_id,terminalId,brandSlug:c.brand.slug,result:"REVIEW_ACKNOWLEDGED"});
+    }
+    return ok({inspection:{actorId:staff.staff.id,sessionBinding,jobId:job.id,jobStatus:job.status,kind:job.kind,createdAt:job.created_at,dispatchedAt:job.dispatched_at??null,completedAt:job.completed_at??null}});
   }
   if(body.action === "diagnostic") {
     if(Object.keys(body).some(k=>!["action","terminalId","manualTest","jobId","stage","code","elapsedMs"].includes(k))
