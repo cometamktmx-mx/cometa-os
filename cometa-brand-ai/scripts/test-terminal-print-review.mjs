@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+const source=fs.readFileSync('src/app/brand/[brandSlug]/pos/settings/terminal/page.tsx','utf8');
+const ast=ts.createSourceFile('terminal.tsx',source,ts.ScriptTarget.Latest,true,ts.ScriptKind.TSX);
+let fn;function visit(n){if(ts.isFunctionDeclaration(n)&&n.name?.text==='reviewPrintHold')fn=n.getText(ast);ts.forEachChild(n,visit);}visit(ast);assert.ok(fn);
+const code=ts.transpileModule(`export function make(deps:any){const {busy,window,setBusy,prepareThermalReview,acknowledgeThermalUncertainty,setPrintHold,thermalUncertaintyPending,refreshHoldReference,ThermalRecoveryError,setMessage,brand}=deps;${fn};return reviewPrintHold;}`,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const m={exports:{}};vm.runInNewContext(code,{module:m,exports:m.exports});
+let approved=false,fail=null,calls=0,prepares=0,hold=true,notice='',reference='job-old',session='session-A',changeSession=false,confirmation='';const flags=[];
+class ThermalRecoveryError extends Error { constructor(code,message){super(message);this.code=code;} }
+const review=m.exports.make({busy:false,brand:{slug:'fixture'},window:{confirm:text=>{confirmation=text;reference='job-new';if(changeSession)session='session-B';return approved;}},setBusy:v=>flags.push(v),prepareThermalReview:async slug=>{assert.equal(slug,'fixture');prepares++;return {jobId:reference,sessionBinding:session};},acknowledgeThermalUncertainty:async (slug,id,binding)=>{assert.equal(slug,'fixture');assert.equal(id,'job-old','review applies only to the reference shown before confirmation');assert.equal(binding,'session-A','confirmation retains the pre-dialog session binding');calls++;if(fail)throw fail;if(binding!==session)throw new ThermalRecoveryError('RECOVERY_SESSION_CHANGED','La sesión cambió. Vuelve a revisar el trabajo.');hold=false;return {jobStatus:'uncertain',kind:'receipt'};},setPrintHold:v=>{hold=v;},thermalUncertaintyPending:()=>hold,refreshHoldReference:()=>{},ThermalRecoveryError,setMessage:v=>{notice=v;}});
+await review();assert.equal(prepares,1);assert.equal(calls,0,'must not clear quarantine without explicit review');
+reference='job-old';approved=true;fail=new ThermalRecoveryError('POS_PRINT_RECOVERY_FORBIDDEN','Solicita a un supervisor autorizado que revise este trabajo.');await review();assert.equal(calls,1);assert.equal(hold,true,'failed authorization must retain quarantine');assert.match(notice,/supervisor autorizado/);assert.match(confirmation,/job-old/);
+reference='job-old';fail=new ThermalRecoveryError('POS_STAFF_SESSION_REQUIRED','La sesión venció. Inicia sesión otra vez.');await review();assert.match(notice,/sesión venció/);assert.equal(hold,true);
+reference='job-old';fail=Error('private database detail');await review();assert.doesNotMatch(notice,/private database detail/);assert.match(notice,/protección permanece/);assert.equal(hold,true);
+reference='job-old';fail=null;changeSession=true;await review();assert.equal(hold,true,'a session change during the dialog retains quarantine');assert.match(notice,/sesión cambió/);
+reference='job-old';session='session-A';changeSession=false;await review();assert.equal(calls,5);assert.equal(hold,false);assert.match(notice,/trabajo: incierto/);assert.match(notice,/salida física no está confirmada/);assert.match(notice,/podría salir/);assert.deepEqual(flags,[true,false,true,false,true,false,true,false,true,false,true,false]);
+assert.match(source,/signingHealth\.fingerprint/);assert.match(source,/Esto no confirma la confianza instalada en Windows ni la salida física/);
+assert.match(source,/run\("test","short"\)/);assert.match(source,/run\("test","long"\)/);assert.match(source,/Probar ticket largo QZ/);
+console.log('PASS terminal recovery: explicit review, failed coordination holds, public signing health. Synthetic UI edges.');
