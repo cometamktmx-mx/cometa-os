@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import {createRequire} from 'node:module';
 import ts from 'typescript';
 
 // Execute the actual callback from the page with only browser and API edges mocked.
@@ -29,4 +30,21 @@ calls.length=0;response={sales:[sale],receiptHtml:'<p>Fixture</p>'};let release;
 const first=copy(sale),second=copy(sale);await second;assert.equal(calls.length,1,'double click must not create a second request');release();await first;
 assert.deepEqual(calls.map(c=>c[0]),['GET','BROWSER']);
 assert.match(source,/Imprimir desde navegador/);assert.match(source,/onBrowserPrint=\{\(\) => void printBrowserCopy\(selectedSale\)\}/);
+const noticeNode=ast.statements.find(node=>ts.isFunctionDeclaration(node)&&node.name?.text==='SalePrintRecoveryNotice');assert.ok(noticeNode);
+const noticeCode=ts.transpileModule(`${noticeNode.getText(ast)}\nmodule.exports=SalePrintRecoveryNotice;`,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX}}).outputText;
+const require=createRequire(import.meta.url),React=require('react'),{renderToStaticMarkup}=require('react-dom/server');
+const noticeModule={exports:{}};vm.runInNewContext(noticeCode,{module:noticeModule,exports:noticeModule.exports,require,buildPosHref:(brand,route)=>`/brand/${brand}/pos/${route}`});
+const renderNotice=holdReference=>renderToStaticMarkup(React.createElement(noticeModule.exports,{brandSlug:'fixture',holdReference}));
+assert.equal(renderNotice(null),'','no recovery link for an absent or invalid marker');
+const notice=renderNotice('protected-job');assert.match(notice,/Trabajo con protección: protected-job/);assert.match(notice,/\/brand\/fixture\/pos\/settings\/terminal/);assert.match(notice,/Revisar no envía una impresión/);
+assert.match(source,/printHoldState\?\.brand===brand\.slug\?printHoldState\.reference:null/,'never display a previous brand reference');
+assert.match(source,/thermalUncertaintyReference\(brand\.slug\)/,'the reference comes from the validated current marker');
+let printSaleInitializer;function findPrintSale(node){if(ts.isVariableDeclaration(node)&&node.name.getText(ast)==='printSale')printSaleInitializer=node.initializer?.getText(ast);ts.forEachChild(node,findPrintSale);}findPrintSale(ast);assert.ok(printSaleInitializer);
+const printSaleCode=ts.transpileModule(`export function make(deps:any){const {useCallback,window,printingRef,browserPrintingRef,setPrinting,setError,isFoodProfile,profileCode,terminalRequest,brand,manualTestSelected,printOperation,crypto,printBrowserCopy,setPrintHoldState,thermalUncertaintyReference}=deps;return ${printSaleInitializer};}`,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const saleModule={exports:{}};vm.runInNewContext(printSaleCode,{module:saleModule,exports:saleModule.exports});
+const printCalls=[];let reprintConfirmed=false;
+const printSale=saleModule.exports.make({useCallback:f=>f,window:{confirm:()=>reprintConfirmed,print:()=>printCalls.push('food')},printingRef:{current:false},browserPrintingRef:{current:false},setPrinting:()=>{},setError:()=>{},isFoodProfile:()=>false,profileCode:'RETAIL',terminalRequest:async()=>({ready:true}),brand:{slug:'fixture'},manualTestSelected:()=>false,printOperation:async (_brand,body)=>printCalls.push(body),crypto:{randomUUID:()=>sale.id},printBrowserCopy:async()=>printCalls.push('browser'),setPrintHoldState:()=>{},thermalUncertaintyReference:()=>null});
+await printSale(sale);assert.deepEqual(printCalls,[],'cancelled reprint, including a URL-triggered request, must not invoke QZ or a browser copy');
+reprintConfirmed=true;await printSale(sale);assert.equal(printCalls.length,1);assert.equal(printCalls[0].action,'reprint');assert.equal(printCalls[0].saleId,sale.id);assert.ok(!('drawer' in printCalls[0]),'a copy must not issue a drawer action');
+assert.match(source,/Una orden anterior todavía podría salir y producir otra copia/);
 console.log('PASS saved-sale browser copy: explicit review, scoped authorization, no drawer or sale write, and duplicate click guard. Synthetic transport.');

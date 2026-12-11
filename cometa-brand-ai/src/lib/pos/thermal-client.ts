@@ -17,7 +17,7 @@ export async function printBrowserReceipt(html:string):Promise<void>{
  catch(error){frame.remove();throw error;}
 }
 type Job={id:string;kind:string;payload:{printer:string;width:58|80;receiptMode?:TerminalPrintConfig["receiptMode"];data:unknown[]}};
-type PrintResponse={ok:boolean;error?:string;code?:string;unavailable?:boolean;jobs?:Job[];diagnostic?:{ticket?:'NO_CONFIG'|'AUTO_DISABLED'|'SIGNING_UNAVAILABLE'|'CREATED'|'ALREADY_REGISTERED';jobId?:string;jobStatus?:string};config?:TerminalPrintConfig|null;certificate?:string;ready?:boolean;signing?:{ready:boolean;code:string;message:string;fingerprint?:string;validTo?:string;trustMode?:string};manualTestAvailable?:boolean;inspection?:{jobId:string;jobStatus:string;kind:string};signature?:string;sessions?:{id:string;register?:{name:string}}[]};
+type PrintResponse={ok:boolean;error?:string;code?:string;unavailable?:boolean;jobs?:Job[];diagnostic?:{ticket?:'NO_CONFIG'|'AUTO_DISABLED'|'SIGNING_UNAVAILABLE'|'CREATED'|'ALREADY_REGISTERED';jobId?:string;jobStatus?:string};config?:TerminalPrintConfig|null;certificate?:string;ready?:boolean;signing?:{ready:boolean;code:string;message:string;fingerprint?:string;validTo?:string;trustMode?:string};manualTestAvailable?:boolean;inspection?:{jobId:string;jobStatus:string;kind:string;actorId:string;sessionBinding:string};signature?:string;sessions?:{id:string;register?:{name:string}}[]};
 export type PrintProgress={saleId:string;state:'queued'|'preparing'|'no_configuration'|'automatic_disabled'|'authorizing'|'connecting'|'sending'|'spooled'|'not_sent'|'uncertain';message:string;jobId?:string;code?:string;elapsedMs?:number;drawerMessage?:string};
 type PrintObserver=(event:PrintProgress)=>void;
 class TerminalRequestError extends Error {constructor(public status:number,public code:string,message:string){super(message);this.name='TerminalRequestError';}}
@@ -46,6 +46,7 @@ export function terminalId(brand:string) {
 export async function terminalRequest(brand:string,body?:Record<string,unknown>,signal?:AbortSignal):Promise<PrintResponse> {
   const id=terminalId(brand),url=`/api/pos/terminal-print?brandSlug=${encodeURIComponent(brand)}`;
   const response=await fetch(body?url:`${url}&terminalId=${id}`,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...body,terminalId:id,manualTest:manualTestSelected(brand)}),signal}:{cache:"no-store",signal});
+  if(response.status===401||response.redirected&&new URL(response.url).pathname==='/login')throw new TerminalRequestError(401,'POS_STAFF_SESSION_REQUIRED','La sesión venció.');
   const result=await response.json() as PrintResponse;
   if(!response.ok)throw new TerminalRequestError(response.status,typeof result.code==='string'?result.code:'',typeof result.error==='string'?result.error:'No se pudo comunicar con la terminal.');return result;
 }
@@ -54,6 +55,10 @@ export async function terminalRequest(brand:string,body?:Record<string,unknown>,
 const LOCK_NAME='cometa:thermal-qz:v1',HOLD_KEY='cometa:qz-uncertain:v1';
 const ownerRecovery='Revisa la impresora y la cola. Si sigue bloqueado, cierra esta pestaña propietaria y consulta la terminal desde otra pestaña autorizada del mismo perfil. Cerrar la pestaña no cancela una orden ya entregada.';
 type Hold={brand:string;terminalId:string;jobId:string};
+const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export class ThermalRecoveryError extends Error {
+ constructor(public code:string,message:string){super(message);this.name='ThermalRecoveryError';}
+}
 let queue=Promise.resolve();
 type Pending={visible:Promise<string>;observers:Set<PrintObserver>;last?:PrintProgress};
 const pending=new Map<string,Pending>();
@@ -61,30 +66,77 @@ function locks(){if(typeof navigator==='undefined'||!navigator.locks)throw new E
 function checkHold(){try{if(localStorage.getItem(HOLD_KEY)!==null)throw new Error('Resultado incierto anterior. Revisa la impresora y su cola antes de continuar.');}catch(e){if(e instanceof Error&&e.message.startsWith('Resultado incierto'))throw e;throw new Error('No se puede guardar la protección de impresión. Usa el comprobante en el navegador.');}}
 function readHold():Hold|null{
  const raw=localStorage.getItem(HOLD_KEY);if(raw===null)return null;
- let parsed:unknown;try{parsed=JSON.parse(raw);}catch{throw new Error('La protección de impresión requiere revisión.');}
- if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new Error('La protección de impresión requiere revisión.');
+ let parsed:unknown;try{parsed=JSON.parse(raw);}catch{throw new ThermalRecoveryError('RECOVERY_MARKER_INVALID','La protección guardada está dañada. No se liberó; solicita soporte para esta terminal.');}
+ if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw new ThermalRecoveryError('RECOVERY_MARKER_INVALID','La protección guardada está dañada. No se liberó; solicita soporte para esta terminal.');
  const value=parsed as Record<string,unknown>;
- if(Object.keys(value).sort().join(',')!=='brand,jobId,terminalId'||typeof value.brand!=='string'||typeof value.terminalId!=='string'||typeof value.jobId!=='string'||!value.brand||!value.terminalId||!value.jobId)throw new Error('La protección de impresión requiere revisión.');
+ if(Object.keys(value).sort().join(',')!=='brand,jobId,terminalId'||typeof value.brand!=='string'||typeof value.terminalId!=='string'||typeof value.jobId!=='string'||!value.brand||!UUID.test(value.terminalId)||!UUID.test(value.jobId))throw new ThermalRecoveryError('RECOVERY_MARKER_INVALID','La protección guardada está dañada. No se liberó; solicita soporte para esta terminal.');
  return {brand:value.brand,terminalId:value.terminalId,jobId:value.jobId};
 }
+/** A safe reference for the UI. Reading it never creates or replaces a terminal. */
+export function thermalUncertaintyReference(brand:string):string|null{
+ try{const hold=readHold();return hold&&hold.brand===brand&&localStorage.getItem(`cometa:print-terminal:${brand}`)===hold.terminalId?hold.jobId:null;}catch{return null;}
+}
 function setHold(brand:string,jobId:string):Hold{try{const value={brand,terminalId:terminalId(brand),jobId},serialized=JSON.stringify(value);localStorage.setItem(HOLD_KEY,serialized);if(localStorage.getItem(HOLD_KEY)!==serialized)throw new Error();return value;}catch{throw new Error('No se puede guardar la protección de impresión. Usa el comprobante en el navegador.');}}
-function clearHold(expected:Hold){try{const current=readHold();if(!current||current.brand!==expected.brand||current.terminalId!==expected.terminalId||current.jobId!==expected.jobId)throw new Error();localStorage.removeItem(HOLD_KEY);if(localStorage.getItem(HOLD_KEY)!==null)throw new Error();}catch{throw new Error('No se pudo liberar la protección de impresión. Revisa la impresora.');}}
+function clearHold(expected:Hold){try{const current=readHold();if(!current||current.brand!==expected.brand||current.terminalId!==expected.terminalId||current.jobId!==expected.jobId)throw new ThermalRecoveryError('RECOVERY_MARKER_CHANGED','La protección cambió durante la revisión. Consulta nuevamente la referencia antes de confirmar.');localStorage.removeItem(HOLD_KEY);if(localStorage.getItem(HOLD_KEY)!==null)throw new Error();}catch(error){if(error instanceof ThermalRecoveryError)throw error;throw new ThermalRecoveryError('RECOVERY_STORAGE_FAILED','No se pudo actualizar la protección de impresión. Comprueba el almacenamiento del navegador y solicita soporte.');}}
 /** Only call after the operator has explicitly reviewed the Windows queue and printer.
  * This does not cancel a previously submitted job or guarantee physical output. */
 export type ThermalInspection={jobStatus:'requested'|'dispatched'|'spooled'|'failed'|'uncertain';kind:'receipt'|'drawer'|'test'|'reprint'};
-export async function acknowledgeThermalUncertainty(brand:string):Promise<ThermalInspection>{
+function recoveryRequestError(error:unknown):ThermalRecoveryError{
+ if(error instanceof ThermalRecoveryError)return error;
+ if(error instanceof TerminalRequestError){
+  if(error.code==='POS_STAFF_SESSION_REQUIRED'||error.status===401)return new ThermalRecoveryError('RECOVERY_SESSION','La sesión del operador venció. Inicia sesión de nuevo y vuelve a revisar el trabajo.');
+  if(error.code==='POS_PRINT_RECOVERY_SESSION_CHANGED')return new ThermalRecoveryError('RECOVERY_SESSION_CHANGED','Cambió la sesión del operador durante la revisión. La protección sigue activa; vuelve a iniciar la revisión.');
+  if(error.code==='POS_PRINT_RECOVERY_FORBIDDEN')return new ThermalRecoveryError('RECOVERY_PERMISSION','Este trabajo pertenece a otro operador. Solicita a un administrador o supervisor autorizado que lo revise.');
+  if(error.code==='POS_STAFF_PERMISSION_REQUIRED'||error.status===403)return new ThermalRecoveryError('RECOVERY_PERMISSION','Tu operador no tiene permiso para revisar este trabajo. Solicita a un supervisor autorizado.');
+  if(error.code==='POS_PRINT_JOB_UNAVAILABLE')return new ThermalRecoveryError('RECOVERY_JOB_UNAVAILABLE','El trabajo no está disponible para esta marca y terminal. No se liberó la protección; solicita soporte.');
+  if(error.code==='POS_PRINT_TERMINAL_UNAVAILABLE')return new ThermalRecoveryError('RECOVERY_TERMINAL_UNAVAILABLE','No se encontró la configuración autorizada de esta terminal. No se liberó la protección; solicita soporte.');
+  if(error.code==='POS_PRINT_JOB_LOOKUP_FAILED'||error.code==='POS_SCHEMA_NOT_READY')return new ThermalRecoveryError('RECOVERY_LOOKUP_FAILED','No se pudo consultar el trabajo o la terminal. La protección sigue activa; inténtalo nuevamente.');
+ }
+ return new ThermalRecoveryError('RECOVERY_NETWORK','No se pudo consultar el trabajo. La protección sigue activa; comprueba la conexión e inténtalo nuevamente.');
+}
+export type ThermalPreparedReview={jobId:string;sessionBinding:string};
+async function reviewThermalUncertainty(brand:string,expected:ThermalPreparedReview|null):Promise<ThermalInspection&ThermalPreparedReview>{
+ let coordinator:LockManager;try{coordinator=locks();}catch{throw new ThermalRecoveryError('RECOVERY_COORDINATION','No se puede coordinar la impresora entre pestañas. La protección sigue activa; usa el comprobante en el navegador.');}
  const controller=new AbortController();let expired=false,rejectVisible:(error:Error)=>void=()=>{};
  const timeout=new Promise<never>((_,reject)=>{rejectVisible=reject;});
- const timer=setTimeout(()=>{expired=true;controller.abort();rejectVisible(new Error('La solicitud anterior sigue ocupada; no se liberó la protección.'));},10000);
- const task=locks().request(LOCK_NAME,{mode:'exclusive',signal:controller.signal},async()=>{
-  const hold=readHold();if(!hold||hold.brand!==brand||hold.terminalId!==terminalId(brand))throw new Error('La solicitud pendiente no corresponde a esta terminal.');
-  const result=await Promise.race([terminalRequest(brand,{action:'inspect',jobId:hold.jobId}),timeout]);
-  if(!result.inspection||result.inspection.jobId!==hold.jobId||!['requested','dispatched','spooled','failed','uncertain'].includes(result.inspection.jobStatus)||!['receipt','drawer','test','reprint'].includes(result.inspection.kind))throw new Error('No se pudo comprobar la solicitud pendiente.');
-  if(expired)throw new Error('No se liberó la protección: la consulta tardó demasiado.');
+ let stage:'lock'|'request'='lock';
+ const timer=setTimeout(()=>{expired=true;controller.abort();rejectVisible(new ThermalRecoveryError(stage==='lock'?'RECOVERY_BUSY':'RECOVERY_TIMEOUT',stage==='lock'?'Otra pestaña sigue ocupando la impresora; no se liberó la protección. Cierra solo la pestaña propietaria si no responde y vuelve a revisar.':'La consulta tardó demasiado; no se liberó la protección. Inténtalo nuevamente.'));},10000);
+ const task=coordinator.request(LOCK_NAME,{mode:'exclusive',signal:controller.signal},async()=>{
+  stage='request';
+  const hold=readHold();
+  if(!hold)throw new ThermalRecoveryError('RECOVERY_NO_MARKER','Ya no hay una protección pendiente. Actualiza la pantalla antes de continuar.');
+  if(hold.brand!==brand||localStorage.getItem(`cometa:print-terminal:${brand}`)!==hold.terminalId)throw new ThermalRecoveryError('RECOVERY_SCOPE_MISMATCH','La protección pertenece a otra marca o terminal. No se liberó; solicita soporte.');
+  if(expected&&hold.jobId!==expected.jobId)throw new ThermalRecoveryError('RECOVERY_MARKER_CHANGED','La protección cambió después de tu revisión. Consulta nuevamente la referencia antes de confirmar.');
+  const inspect=async(action:'inspect'|'acknowledge',sessionBinding?:string)=>{
+   const result=await Promise.race([terminalRequest(brand,{action,jobId:hold.jobId,...(action==='acknowledge'?{reviewConfirmed:true,sessionBinding}:{})},controller.signal),timeout]);
+   const value=result.inspection;
+   if(!value||value.jobId!==hold.jobId||!UUID.test(value.actorId)||!/^[a-f0-9]{64}$/.test(value.sessionBinding)||!['requested','dispatched','spooled','failed','uncertain'].includes(value.jobStatus)||!['receipt','drawer','test','reprint'].includes(value.kind))throw new ThermalRecoveryError('RECOVERY_RESPONSE_INVALID','No se pudo verificar el trabajo pendiente. La protección sigue activa; solicita soporte.');
+   return value;
+  };
+  const inspected=await inspect('inspect');
+  if(expired)throw new ThermalRecoveryError('RECOVERY_TIMEOUT','La consulta tardó demasiado; no se liberó la protección.');
+  const current=readHold();
+  if(!current||current.brand!==hold.brand||current.terminalId!==hold.terminalId||current.jobId!==hold.jobId)throw new ThermalRecoveryError('RECOVERY_MARKER_CHANGED','La protección cambió durante la revisión. Consulta nuevamente la referencia antes de confirmar.');
+  if(localStorage.getItem(`cometa:print-terminal:${brand}`)!==hold.terminalId)throw new ThermalRecoveryError('RECOVERY_SCOPE_MISMATCH','Cambió la terminal durante la revisión. La protección sigue activa; solicita soporte.');
+  if(!expected)return {jobId:hold.jobId,sessionBinding:inspected.sessionBinding,jobStatus:inspected.jobStatus,kind:inspected.kind} as ThermalInspection&ThermalPreparedReview;
+  if(expected.sessionBinding!==inspected.sessionBinding)throw new ThermalRecoveryError('RECOVERY_SESSION_CHANGED','Cambió la sesión del operador durante la revisión. La protección sigue activa; vuelve a iniciar la revisión.');
+  const result=await inspect('acknowledge',inspected.sessionBinding);
+  if(expired)throw new ThermalRecoveryError('RECOVERY_TIMEOUT','La consulta tardó demasiado; no se liberó la protección.');
+  if(inspected.actorId!==result.actorId||inspected.sessionBinding!==result.sessionBinding||inspected.kind!==result.kind)throw new ThermalRecoveryError('RECOVERY_SESSION_CHANGED','Cambió la sesión del operador durante la revisión. La protección sigue activa; vuelve a iniciar la revisión.');
+  if(localStorage.getItem(`cometa:print-terminal:${brand}`)!==hold.terminalId)throw new ThermalRecoveryError('RECOVERY_SCOPE_MISMATCH','Cambió la terminal durante la revisión. La protección sigue activa; solicita soporte.');
   clearHold(hold);
-  return {jobStatus:result.inspection.jobStatus,kind:result.inspection.kind} as ThermalInspection;
+  return {jobId:hold.jobId,sessionBinding:result.sessionBinding,jobStatus:result.jobStatus,kind:result.kind} as ThermalInspection&ThermalPreparedReview;
  });
- try{return await Promise.race([task,timeout]);}finally{clearTimeout(timer);}
+ try{return await Promise.race([task,timeout]);}catch(error){throw recoveryRequestError(error);}finally{clearTimeout(timer);}
+}
+/** Inspects only. The operator must confirm this exact job after reviewing the physical queue. */
+export async function prepareThermalReview(brand:string):Promise<ThermalPreparedReview>{
+ const result=await reviewThermalUncertainty(brand,null);return {jobId:result.jobId,sessionBinding:result.sessionBinding};
+}
+/** The prior inspection binds explicit physical confirmation to the same job and operator session. */
+export async function acknowledgeThermalUncertainty(brand:string,expectedJobId:string,expectedSessionBinding:string):Promise<ThermalInspection>{
+ if(!UUID.test(expectedJobId)||!/^[a-f0-9]{64}$/.test(expectedSessionBinding))throw new ThermalRecoveryError('RECOVERY_RESPONSE_INVALID','No se pudo verificar la revisión. La protección sigue activa; vuelve a iniciar la revisión.');
+ const result=await reviewThermalUncertainty(brand,{jobId:expectedJobId,sessionBinding:expectedSessionBinding});return {jobStatus:result.jobStatus,kind:result.kind};
 }
 /** True also means protection is unavailable: callers must fail closed. */
 export function thermalUncertaintyPending():boolean{try{return typeof navigator==='undefined'||!navigator.locks||localStorage.getItem(HOLD_KEY)!==null;}catch{return true;}}

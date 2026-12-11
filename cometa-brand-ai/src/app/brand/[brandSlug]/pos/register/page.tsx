@@ -3,7 +3,7 @@ import { retailPermissions } from "@/lib/pos/retail-permissions";
 import {RetailVariantQuantities} from "../../components/pos-retail-variant-quantities";
 import {factoryProgress,type RetailQuote} from "@/lib/pos/retail-orders";
 import {isFoodProfile} from "@/lib/pos/surface-policy";
-import {printSaleOperation,type PrintProgress} from "@/lib/pos/thermal-client";
+import {printSaleOperation,thermalUncertaintyReference,type PrintProgress} from "@/lib/pos/thermal-client";
 
 import Link from "next/link";
 import { PosCameraScanner } from "@/components/pos-camera-scanner";
@@ -613,6 +613,9 @@ export default function PosRegisterPage() {
   // Keep each update with its original sale and operator. A late response for
   // an earlier sale must not change the status displayed for the current sale.
   const [salePrints, setSalePrints] = useState<Record<string, SalePrintEntry>>({});
+  const [printHoldState, setPrintHoldState] = useState<{brand:string;reference:string|null}|null>(null);
+  const printHoldReference=printHoldState?.brand===brand.slug?printHoldState.reference:null;
+  useEffect(()=>{const refresh=()=>setPrintHoldState({brand:brand.slug,reference:thermalUncertaintyReference(brand.slug)});refresh();window.addEventListener("focus",refresh);window.addEventListener("storage",refresh);return()=>{window.removeEventListener("focus",refresh);window.removeEventListener("storage",refresh);};},[brand.slug]);
   const protectedPrintKey = useRef<string|null>(null);
   const printScope = JSON.stringify([brand.slug, user?.id ?? null, currentOperator?.id ?? null]);
   const [availableRewards, setAvailableRewards] = useState<AvailableReward[]>([]);
@@ -2112,6 +2115,7 @@ export default function PosRegisterPage() {
         // printing failure cannot escape into the sale's error path.
         void Promise.resolve().then(()=>printSaleOperation(brand.slug,saleId,progress=>{
           setSalePrints(current=>updateSalePrint(current,scope,saleId,saleNumber,progress,protectedPrintKey.current));
+          setPrintHoldState({brand:brand.slug,reference:thermalUncertaintyReference(brand.slug)});
         },actor)).catch(()=>{
           setSalePrints(current=>{
             const state=current[key]?.progress.state;
@@ -2265,6 +2269,7 @@ export default function PosRegisterPage() {
       {!isFoodProfile(profileCode) ? <SalePrintHistory
         entries={Object.values(salePrints).filter(entry=>entry.scope===printScope)}
         brandSlug={brand.slug}
+        holdReference={printHoldReference}
         onArchive={(saleId,archived)=>setSalePrints(current=>setSalePrintArchived(current,printScope,saleId,archived))}
       /> : null}
 
@@ -2615,6 +2620,8 @@ export default function PosRegisterPage() {
       {completedSale ? (
         <SaleSuccessModal
           sale={completedSale}
+          brandSlug={brand.slug}
+          holdReference={printHoldReference}
           currency={currency}
           customerName={
             completedCustomerName
@@ -4370,11 +4377,11 @@ function SplitMoneyField({
   );
 }
 
-function SalePrintHistory({entries,brandSlug,onArchive}:{entries:SalePrintEntry[];brandSlug:string;onArchive:(saleId:string,archived:boolean)=>void}){
+function SalePrintHistory({entries,brandSlug,holdReference,onArchive}:{entries:SalePrintEntry[];brandSlug:string;holdReference:string|null;onArchive:(saleId:string,archived:boolean)=>void}){
   const attention=entries.filter(entry=>!entry.archived&&printEntryNeedsAttention(entry));
   const successes=entries.filter(entry=>!entry.archived&&!printEntryNeedsAttention(entry));
   const archived=entries.filter(entry=>entry.archived);
-  if(!entries.length)return null;
+  if(!entries.length&&!holdReference)return null;
   const rows=(items:SalePrintEntry[],allowArchive:boolean)=><ul className="space-y-2">{items.map(entry=>(
     <li key={entry.saleId} className="flex flex-wrap items-center gap-x-3 gap-y-1">
       <span><strong>{entry.saleNumber}</strong> · {entry.progress.message}</span>
@@ -4385,6 +4392,7 @@ function SalePrintHistory({entries,brandSlug,onArchive}:{entries:SalePrintEntry[
   ))}</ul>;
   return <section aria-label="Impresión de ventas" className="rounded-[var(--pos-radius-md)] border border-[var(--pos-line-subtle)] p-3 text-sm">
     <h3 className="font-semibold text-[var(--pos-text-primary)]">Impresión de ventas de esta sesión</h3>
+    {holdReference ? <p className="mt-2 break-all">Trabajo con protección: {holdReference}. <a className="underline" href={buildPosHref(brandSlug,"settings/terminal")} target="_blank" rel="noopener noreferrer">Revisar protección en Terminal</a></p> : null}
     {attention.length ? <div className="mt-2 max-h-40 overflow-y-auto" tabIndex={0} aria-label="Avisos y trabajos de impresión pendientes">{rows(attention,true)}</div> : null}
     {successes.length ? <details className="mt-2"><summary className="cursor-pointer">Tickets enviados recientes ({successes.length})</summary><div className="mt-2 max-h-40 overflow-y-auto" tabIndex={0}>{rows(successes,false)}</div></details> : null}
     {archived.length ? <details className="mt-2"><summary className="cursor-pointer">Avisos archivados recientes ({archived.length})</summary><div className="mt-2 max-h-40 overflow-y-auto" tabIndex={0}>{rows(archived,false)}</div></details> : null}
@@ -4393,6 +4401,8 @@ function SalePrintHistory({entries,brandSlug,onArchive}:{entries:SalePrintEntry[
 
 function SaleSuccessModal({
   sale,
+  brandSlug,
+  holdReference,
   currency,
   customerName,
   printProgress,
@@ -4400,6 +4410,8 @@ function SaleSuccessModal({
   onClose,
 }: {
   sale: SaleResult;
+  brandSlug: string;
+  holdReference: string | null;
   currency: string;
   customerName: string | null;
   // undefined means FOOD: preserve its existing receipt flow.
@@ -4535,6 +4547,7 @@ function SaleSuccessModal({
             {printProgress?.state==="spooled" ? <p className="mt-1 text-xs">La salida física todavía no está confirmada.</p> : null}
             {printProgress?.drawerMessage ? <p className="mt-2 text-xs"><strong>Aviso de cajón:</strong> {printProgress.drawerMessage}</p> : null}
             {printProgress?.jobId ? <p className="mt-1 break-all text-xs">Referencia: {printProgress.jobId}</p> : null}
+            {holdReference ? <p className="mt-2 break-all text-xs">Trabajo con protección: {holdReference}. <a className="underline" href={buildPosHref(brandSlug,"settings/terminal")} target="_blank" rel="noopener noreferrer">Revisar protección en Terminal</a>. Revisar no envía una impresión.</p> : null}
           </div>
         ) : null}
 
