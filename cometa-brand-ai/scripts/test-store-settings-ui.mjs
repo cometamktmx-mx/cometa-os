@@ -31,3 +31,18 @@ requests=[];values[12]={fee:'1.',free:''};all=nodes(tree());all.find(e=>e.type==
 values[12]={fee:'25.51',free:''};all=nodes(tree());all.find(e=>e.type==='form').props.onSubmit({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve));assert.equal(requests[0].body.document.shipping.freeFromCents,null);
 const visibleText=e=>typeof e==='string'?e:Array.isArray(e)?e.map(visibleText).join(' '):e&&typeof e==='object'?visibleText(e.props?.children):'';assert.equal(visibleText(tree()).includes(id),false,'Recipient UUID must never be visible');
 console.log('PASS exact pesos/cents boundaries, invalid decimal draft retention, blank free-shipping threshold and no UUID labels.');
+
+// Missing capability is unknown for Magenta even if an older API omits it.
+// The UI hides legacy pricing; the server independently checks every save.
+context={...context,brand:{slug:'magenta-preview'}};values=[];requests=[];
+values[0]={revision:1,document:structuredClone(doc),locations:[{id,name:'Sucursal',currency:'MXN'}],products:[],recipients:[id],payment:{status:'NOT_CONFIGURED'},domain:{url:null,status:'NOT_CONFIGURED'}};
+values[1]=structuredClone(doc);values[7]=false;values[10]='Envíos y recolección';
+all=nodes(tree());assert.match(visibleText(tree()),/No se puede verificar la protección de envíos cotizados/);assert.doesNotMatch(visibleText(tree()),/Prefijos postales cubiertos/);
+let shippingLabel=all.find(e=>e.type==='label'&&visibleText(e).trim()==='Habilitar envío');assert.ok(shippingLabel);assert.equal(nodes(shippingLabel).find(e=>e.type==='input').props.disabled,true);
+values[0]={...values[0],shippingCapability:'LEGACY'};assert.match(visibleText(tree()),/No se puede verificar la protección/,'Magenta cannot fall back to legacy');
+values[0]={...values[0],shippingCapability:'QUOTED'};all=nodes(tree());assert.match(visibleText(tree()),/No necesitas enumerar prefijos/);assert.doesNotMatch(visibleText(tree()),/Prefijos postales cubiertos/);
+shippingLabel=all.find(e=>e.type==='label'&&visibleText(e).trim()==='Habilitar envío');assert.equal(nodes(shippingLabel).find(e=>e.type==='input').props.disabled,false);
+values[1]={...values[1],shipping:{...values[1].shipping,enabled:true}};requests=[];all=nodes(tree());all.find(e=>e.type==='form').props.onSubmit({preventDefault(){}});await new Promise(resolve=>setImmediate(resolve));
+assert.equal(requests[0].body.action,'settings');assert.equal(requests[0].body.document.shipping.enabled,true);assert.equal(requests[0].body.document.shipping.postalPrefixes.length,0);assert.equal(Object.hasOwn(requests[0].body,'shippingCapability'),false);
+context={...context,brand:{slug:'fixture'}};values[0]={...values[0],shippingCapability:'LEGACY'};assert.match(visibleText(tree()),/Prefijos postales cubiertos/,'unrelated brands retain legacy settings');
+console.log('PASS quoted settings UI: unknown guard fails closed, verified mode permits empty prefixes, legacy brand unchanged. Synthetic component.');

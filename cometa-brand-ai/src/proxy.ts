@@ -9,7 +9,7 @@ import { comuLoginHref, isComuBuyerPrivatePath } from "./lib/comu/auth-navigatio
 import { assertBetaBackend, betaPublicPath } from "./lib/pos/beta-policy";
 import { isClosedComuPurchaseRequest } from "./lib/comu/purchase-access";
 import { isMagentaLaunchPreview } from "./lib/comu/magenta-preview-isolation";
-import { isAllowedMagentaPreviewApi, isAllowedMagentaPreviewPage, isAllowedMagentaPreviewTestActivationBody, isAllowedMagentaPreviewTestOrderBody, isAllowedMagentaPreviewTestRestoreBody, isAllowedMagentaPreviewCarrierContextBody, isMagentaPreviewRuntimeConfigured } from "./lib/comu/magenta-preview-api";
+import { isAllowedMagentaPreviewApi, isAllowedMagentaPreviewPage, isAllowedMagentaPreviewTestActivationBody, isAllowedMagentaPreviewTestOrderBody, isAllowedMagentaPreviewTestRestoreBody, isAllowedMagentaPreviewCarrierContextBody, isAllowedMagentaPreviewCloseShippingBody, isMagentaPreviewRuntimeConfigured } from "./lib/comu/magenta-preview-api";
 
 // Inspect a clone without consuming the handler's body. Bound bytes while
 // reading, including requests without a trustworthy Content-Length.
@@ -206,7 +206,7 @@ export async function proxy(request: NextRequest) {
     if (isApiRequest ? !isAllowedMagentaPreviewApi(pathname, request.method, request.nextUrl.searchParams) : !isReadRequest || !isAllowedMagentaPreviewPage(pathname)) {
       return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_API_DISABLED" }, { status: 503, headers: { "Cache-Control": "no-store" } });
     }
-    if (pathname.replace(/\/+$/, "") === "/api/pos/online-store/operations" && request.method === "POST" && !(await allowedPreviewMutationRequest(request, isAllowedMagentaPreviewTestOrderBody))) {
+    if (pathname.replace(/\/+$/, "") === "/api/pos/online-store/operations" && request.method === "POST" && !(await allowedPreviewMutationRequest(request, value => isAllowedMagentaPreviewTestOrderBody(value) || isAllowedMagentaPreviewCloseShippingBody(value)))) {
       return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_ORDER_DENIED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
     }
     if (pathname.replace(/\/+$/, "") === "/api/pos/online-store/payments" && request.method === "POST" && !(await allowedPreviewMutationRequest(request, value => isAllowedMagentaPreviewTestActivationBody(value) || isAllowedMagentaPreviewTestRestoreBody(value)))) {

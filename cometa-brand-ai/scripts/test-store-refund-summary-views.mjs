@@ -36,12 +36,13 @@ failure=true;r=await checkout.GET(request());body=await r.json();assert.equal(r.
 failure=false;authorized=false;calls=[];r=await checkout.GET(request());assert.equal((await r.json()).order,null);assert.equal(calls.length,0);authorized=true;
 class ApiError extends Error{constructor(status,code,message){super(message);this.status=status;this.code=code;}}
 const context=async({brandSlug})=>{if(!authorized||brandSlug!=='magenta-preview')throw new ApiError(403,'DENIED','Denied');return {brand:{id:brand,slug:brandSlug},user:{userId:id,isAdmin:true},admin:{from:query,rpc:async(name,args)=>{calls.push({name,args});return {data:actionRow,error:null};}}}};
-const pos=load('src/app/api/pos/online-store/operations/route.ts',{
+const pos=load('src/app/api/pos/online-store/operations/route.ts',{'@/lib/pos/quoted-shipping-capability':{readShippingMode:async()=>'UNAVAILABLE'},
  '@/lib/pos/carrier-context-access':{carrierContextEnabled:()=>false},'@/lib/pos/order-carrier':{readOrderCarrierSelection:async()=>null},'@/lib/pos/store-payments':{storePaymentState:async()=>{}},'@/lib/pos/order-presentation':{presentOrderItems:async(_c,items)=>items},
  '@/lib/pos/access':{requirePosOperationalAccess:context},'@/lib/pos/mutation-access':{requirePosMutationAccess:context},'@/lib/pos/product-web':{assertWebAdministrator:()=>{}},
  '@/lib/pos/staff-server':{getPosMode:async()=>'RETAIL',requireRetailPermission:async()=>{}},
  '@/lib/pos/server':{PosApiError:ApiError,getBrandSlugFromUrl:req=>new URL(req.url).searchParams.get('brandSlug'),uuidValue:x=>x,handlePosError:e=>Response.json({error:'safe'},{status:e.status??500})},
  '../../../../../../packages/own-storefront/operations-contract':{emptyStoreSettings:()=>({}),parseStoreSettings:()=>({}),StoreSettingsValidationError:Error},
+ '../../../../../../packages/own-storefront/stripe-runtime':{storeExplicitPurchaseHold:()=>false},
  '../../../../../../packages/own-storefront/refund-summary':{summarizeRefunds,unknownRefundSummary},'../../../../../../packages/own-storefront/refund-summary-server':{refundSummaryEnabled:()=>featureEnabled}
 });
 const posGet=(slug='magenta-preview')=>pos.GET(new Request('https://admin.example.test/api/pos/online-store/operations?brandSlug='+slug+'&view=orders&order='+id));

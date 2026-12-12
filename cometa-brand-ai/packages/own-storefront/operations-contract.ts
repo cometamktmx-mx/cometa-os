@@ -9,7 +9,9 @@ export type StoreSettings = {
  policies: { privacy: string; returns: string; terms: string }; recipients: string[];
 };
 export const emptyStoreSettings = (): StoreSettings => ({ name:'',email:'',phone:'',whatsapp:'',address:'',status:'CLOSED',locationId:'',currency:'MXN',shipping:{enabled:false,country:'MX',postalPrefixes:[],feeCents:0,freeFromCents:null,minDays:1,maxDays:5},pickup:{enabled:false,address:'',hours:'',instructions:''},payments:{stripe:false,whatsapp:false},mixProducts:false,tiers:[],policies:{privacy:'',returns:'',terms:''},recipients:[] });
-export function parseStoreSettings(value: unknown): StoreSettings {
+// Only a server-verified capability may supply this option; it is not a
+// field of the saved settings document.
+export function parseStoreSettings(value: unknown, options?: { quotedShipping?: boolean }): StoreSettings {
  const fieldPath='document';
  const fail=():never=>{throw new StoreSettingsValidationError({[fieldPath]:fieldMessage(fieldPath)});};
  const obj=(v:unknown,keys:string[])=>{if(!v||typeof v!=='object'||Array.isArray(v)||Object.keys(v).some(k=>!keys.includes(k)))return fail();return {...v} as Record<string,unknown>;};
@@ -28,7 +30,7 @@ export function parseStoreSettings(value: unknown): StoreSettings {
  requireField('email',typeof s.email==='string'&&(!s.email||/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim())));
  for(const k of ['feeCents','minDays','maxDays'] as const)requireField('shipping.'+k,typeof h[k]==='number'&&Number.isSafeInteger(h[k])&&Number(h[k])>=0&&Number(h[k])<=(k==='feeCents'?100000000:365));
  requireField('shipping.freeFromCents',h.freeFromCents===null||(typeof h.freeFromCents==='number'&&Number.isSafeInteger(h.freeFromCents)&&h.freeFromCents>=0&&h.freeFromCents<=100000000));
- if(h.enabled){requireField('shipping.country',typeof h.country==='string'&&/^[A-Z]{2}$/.test(h.country));requireField('shipping.postalPrefixes',Array.isArray(h.postalPrefixes)&&h.postalPrefixes.length>0&&h.postalPrefixes.every(v=>typeof v==='string'&&/^[A-Za-z0-9 -]{1,12}$/.test(v.trim())));requireField('shipping.maxDays',Number(h.maxDays)>=Number(h.minDays),'El plazo máximo debe ser igual o mayor al mínimo.');}
+ if(h.enabled){requireField('shipping.country',typeof h.country==='string'&&/^[A-Z]{2}$/.test(h.country));requireField('shipping.postalPrefixes',Array.isArray(h.postalPrefixes)&&(options?.quotedShipping===true||h.postalPrefixes.length>0)&&h.postalPrefixes.every(v=>typeof v==='string'&&/^[A-Za-z0-9 -]{1,12}$/.test(v.trim())));requireField('shipping.maxDays',Number(h.maxDays)>=Number(h.minDays),'El plazo máximo debe ser igual o mayor al mínimo.');}
  if(p.enabled){requireField('pickup.address',typeof p.address==='string'&&!!p.address.trim());requireField('pickup.hours',typeof p.hours==='string'&&!!p.hours.trim());}
  if(s.status==='OPEN'){requireField('email',typeof s.email==='string'&&!!s.email.trim()&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email.trim()));requireField('address',typeof s.address==='string'&&!!s.address.trim());requireField('shipping.enabled',!!h.enabled||!!p.enabled,'Activa envío o recolección para abrir la tienda.');requireField('payments.stripe',!!pay.stripe||!!pay.whatsapp,'Activa al menos un método de pago.');}
  const tierKeys=new Set<string>();
@@ -44,7 +46,7 @@ export function parseStoreSettings(value: unknown): StoreSettings {
  if(!result.name||!uuidPattern.test(result.locationId)||!result.recipients.every(v=>uuidPattern.test(v))||new Set(result.recipients).size!==result.recipients.length)fail();
  if(result.email&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(result.email))fail();
  if(result.payments.whatsapp&&!/^[1-9][0-9]{7,14}$/.test(result.whatsapp))fail();
- if(result.shipping.enabled&&(!/^[A-Z]{2}$/.test(result.shipping.country)||!result.shipping.postalPrefixes.length||!result.shipping.postalPrefixes.every(v=>/^[A-Za-z0-9 -]{1,12}$/.test(v))||result.shipping.maxDays<result.shipping.minDays))fail();
+ if(result.shipping.enabled&&(!/^[A-Z]{2}$/.test(result.shipping.country)||(options?.quotedShipping!==true&&!result.shipping.postalPrefixes.length)||!result.shipping.postalPrefixes.every(v=>/^[A-Za-z0-9 -]{1,12}$/.test(v))||result.shipping.maxDays<result.shipping.minDays))fail();
  if(result.pickup.enabled&&(!result.pickup.address||!result.pickup.hours))fail();
  if(result.status==='OPEN'&&(!result.email||!result.address||!(result.shipping.enabled||result.pickup.enabled)||!(result.payments.stripe||result.payments.whatsapp)))fail();
  if(new Set(result.tiers.map(t=>t.productId+':'+t.minQuantity)).size!==result.tiers.length)fail();

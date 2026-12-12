@@ -7,6 +7,15 @@ import {storeStripeRuntime,storePurchasesBlocked,storeExplicitPurchaseHold,asser
 
 const configurationErrors=new Set(['STORE_PAYMENT_MODE_INVALID','STORE_LIVE_RELEASE_NOT_APPROVED','STORE_LIVE_ONBOARDING_NOT_APPROVED','STORE_PAYMENT_KEY_MODE_MISMATCH']);
 
+// Capability reported to the UI and enforced again by POST. The list is
+// server-owned; a held brand in it may use only the single-claim path.
+export function storeSingleAttemptCreationPolicy(brandSlug:string,mode:string,env:Record<string,string|undefined>=process.env):'legacy'|'single'|'blocked'{
+ const brands=(env.STOREFRONT_ONBOARDING_SINGLE_ATTEMPT_BRANDS??'').split(',').map(value=>value.trim()).filter(Boolean);
+ if(!brands.includes(brandSlug))return brandSlug==='magenta-fitwear'&&mode==='live'?'blocked':'legacy';
+ if(brands.length>32||new Set(brands).size!==brands.length||brands.some(value=>value.length>80||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value))||!storeExplicitPurchaseHold(brandSlug,env))return 'blocked';
+ return 'single';
+}
+
 // Temporary, closed-by-default activation of the existing TEST account only.
 // This does not remove the purchase hold or authorize account creation.
 export function previewTestBindingVisible(brandSlug:string):boolean{
@@ -90,10 +99,15 @@ export async function storePaymentState(c:PosRequestContext){
  const purchaseBlocked=storePurchasesBlocked(c.brand.slug);
  const activationSupported=configurationReady&&((!previewMutationsBlocked&&!purchaseBlocked)||previewTestActivationWindow(c.brand.slug));
  const onboardingOnly=mode==='live'&&process.env.STOREFRONT_LIVE_ENABLED!=='true';
- const onboardingSupported=!previewMutationsBlocked&&!!runtime&&!!storeOnboardingOrigin()&&(configurationReady||onboardingOnly||storeExplicitPurchaseHold(c.brand.slug));
- if(!runtime)return {mode,runtime:null,binding,account:null,ready:false,configurationReady,onboardingSupported,activationSupported};
+ // An existing account can continue onboarding even when creating a new one
+ // is held. This configuration check does not establish that the RPC exists.
+ const creationPolicy=storeSingleAttemptCreationPolicy(c.brand.slug,mode);
+ const onboardingReconciliationRequired=!!binding&&!binding.stripe_account_id&&(creationPolicy==='single'||c.brand.slug==='magenta-fitwear'&&mode==='live');
+ const canCreate=creationPolicy!=='blocked'&&!onboardingReconciliationRequired;
+ const onboardingSupported=!previewMutationsBlocked&&!!runtime&&!!storeOnboardingOrigin()&&(configurationReady||onboardingOnly||storeExplicitPurchaseHold(c.brand.slug))&&(!!binding?.stripe_account_id||canCreate);
+ if(!runtime)return {mode,runtime:null,binding,account:null,ready:false,configurationReady,onboardingSupported,activationSupported,onboardingReconciliationRequired};
  // An absent binding is not an instruction to use the platform account.
- if(!binding?.stripe_account_id)return {mode,runtime,binding,account:null,ready:false,configurationReady,onboardingSupported,activationSupported};
+ if(!binding?.stripe_account_id)return {mode,runtime,binding,account:null,ready:false,configurationReady,onboardingSupported,activationSupported,onboardingReconciliationRequired};
  let account:Stripe.Account;
  try{
   account=await new Stripe(runtime.key,{timeout:10000,maxNetworkRetries:1}).accounts.retrieve(binding.stripe_account_id);
@@ -102,7 +116,7 @@ export async function storePaymentState(c:PosRequestContext){
   throw new PosApiError(503,'POS_WEB_LOOKUP_FAILED','No se pudo consultar la cuenta receptora en Stripe. Inténtalo de nuevo o contacta al administrador técnico.');
  }
  const ready=!purchaseBlocked&&!!paymentRuntime&&!!binding.active&&account.charges_enabled&&account.payouts_enabled&&account.details_submitted;
- return {mode,runtime,binding,account,ready,configurationReady,onboardingSupported,activationSupported};
+ return {mode,runtime,binding,account,ready,configurationReady,onboardingSupported,activationSupported,onboardingReconciliationRequired};
 }
 export async function syncStorePayment(c:PosRequestContext){
  const state=await storePaymentState(c);

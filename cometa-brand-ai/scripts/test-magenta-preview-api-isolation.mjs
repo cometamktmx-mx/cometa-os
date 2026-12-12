@@ -21,7 +21,7 @@ function load(path, dependencies = {}) {
   const source = fs.readFileSync(path, 'utf8');
   const compiled = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   const exports = {};
-  vm.runInNewContext(compiled, { exports, process: { env }, URL, atob, console: { log() {}, warn() {}, error() {} },
+  vm.runInNewContext(compiled, { exports, process: { env }, URL, atob, TextDecoder, Uint8Array, console: { log() {}, warn() {}, error() {} },
     require: name => { assert.ok(Object.hasOwn(dependencies, name), `Unexpected import ${name}`); return dependencies[name]; },
   }, { filename: path });
   return exports;
@@ -79,6 +79,24 @@ for (const path of ['/api/pos/session','/api/pos/session/']) {
     assert.equal(denied.body.code,'MAGENTA_PREVIEW_ORIGIN_DENIED');
   }
 }
+// A hold permits the exact protective action only; it never opens order or
+// generic settings mutations, another brand, another origin, or client flags.
+env.VERCEL_PROJECT_ID='prj_ecEVtItINKExbKMjTCfterMj1tJy';
+env.STOREFRONT_PURCHASE_BLOCKED_BRANDS='magenta-preview';
+const postBody=(path,body,origin='https://fixture.invalid',type='application/json')=>{
+  const req=new Request('https://fixture.invalid'+path,{method:'POST',headers:{origin,'content-type':type},body:JSON.stringify(body)});
+  req.nextUrl=new URL(req.url);return req;
+};
+const operations='/api/pos/online-store/operations?brandSlug=magenta-preview';
+assert.equal((await proxy.proxy(postBody(operations,{action:'closeShipping',revision:11}))).next,true);
+for(const body of [{action:'settings',revision:11,document:{}},{action:'closeShipping',revision:11,document:{}},{action:'closeShipping',revision:11,protective:true},{action:'closeShipping',revision:-1},{action:'closeShipping',revision:11.5},{action:'closeShipping',revision:2147483647},{action:'PREPARE',revision:11,order:'11111111-1111-4111-8111-111111111111'}]){
+  const denied=await proxy.proxy(postBody(operations,body));assert.equal(denied.status,403);assert.equal(denied.body.code,'MAGENTA_PREVIEW_ORDER_DENIED');
+}
+for(const path of ['/api/pos/online-store/operations?brandSlug=other','/api/pos/online-store/operations?brandSlug=magenta-preview&brandSlug=magenta-preview','/api/pos/online-store/operations?brandSlug=magenta-preview&slug=other'])assert.equal((await proxy.proxy(postBody(path,{action:'closeShipping',revision:11}))).status,503);
+for(const origin of ['https://other.invalid','null'])assert.equal((await proxy.proxy(postBody(operations,{action:'closeShipping',revision:11},origin))).status,403);
+assert.equal((await proxy.proxy(postBody(operations,{action:'closeShipping',revision:11},'https://fixture.invalid','text/plain'))).status,403);
+env.STOREFRONT_PURCHASE_BLOCKED_BRANDS='other';assert.equal((await proxy.proxy(postBody(operations,{action:'closeShipping',revision:11}))).status,503);
+env.STOREFRONT_PURCHASE_BLOCKED_BRANDS='magenta-preview';
 // Additional editor routes remain tenant-bound even for privileged users.
 const product = '11111111-1111-4111-8111-111111111111';
 const editorRoutes = [

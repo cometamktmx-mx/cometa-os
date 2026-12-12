@@ -80,6 +80,15 @@ export function isAllowedMagentaPreviewTestOrderBody(value: unknown, env: Record
     && Number.isSafeInteger(b.revision) && Number(b.revision) >= 0 && Number(b.revision) < 2147483647;
 }
 
+// Only the protective close is accepted here; no account or document is
+// supplied by the browser. Authentication and revision checks remain server-side.
+export function isAllowedMagentaPreviewCloseShippingBody(value: unknown, env: Record<string, string | undefined> = process.env): boolean {
+  if (!previewPaymentRestoreScope(env) || !value || typeof value !== "object" || Array.isArray(value)) return false;
+  const b = value as Record<string, unknown>;
+  return Object.keys(b).length === 2 && b.action === "closeShipping" && Object.hasOwn(b, "revision")
+    && Number.isSafeInteger(b.revision) && Number(b.revision) >= 0 && Number(b.revision) < 2147483647;
+}
+
 export function isAllowedMagentaPreviewApi(pathname: string, method: string, query: URLSearchParams, env: Record<string, string | undefined> = process.env): boolean {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   // New editor permissions are bound to one unambiguous query tenant. The
@@ -89,7 +98,8 @@ export function isAllowedMagentaPreviewApi(pathname: string, method: string, que
   const read = method === "GET" || method === "HEAD";
   if (path === "/api/pos/online-store/carrier-context") return exactBrand && [...query].length === 1 && (read || method === "PUT");
   if (path === "/api/pos/online-store/operations" && method === "POST") {
-    return exactBrand && [...query].length === 1 && previewOrderId(env) !== null;
+    // The proxy validates the complete body and origin before forwarding.
+    return exactBrand && [...query].length === 1 && (previewOrderId(env) !== null || previewPaymentRestoreScope(env));
   }
   if (path === "/api/pos/online-store/payments" && method === "POST") {
     return exactBrand && [...query].length === 1 && previewPaymentRestoreScope(env);
