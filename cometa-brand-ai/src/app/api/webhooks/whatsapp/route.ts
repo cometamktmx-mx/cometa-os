@@ -6,6 +6,7 @@ import {
 } from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { isMagentaLaunchPreview } from "@/lib/comu/magenta-preview-isolation";
 import {
   canSendRealWhatsapp,
   explainWhatsappSendLock,
@@ -119,6 +120,9 @@ type WhatsappConnection = {
 };
 
 export async function GET(request: NextRequest) {
+  if (isMagentaLaunchPreview()) {
+    return NextResponse.json({ ok: false, error: "Webhook no disponible en esta Preview." }, { status: 503 });
+  }
   const searchParams = request.nextUrl.searchParams;
 
   const mode = searchParams.get("hub.mode")?.trim();
@@ -157,6 +161,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (isMagentaLaunchPreview()) {
+    return NextResponse.json({ ok: false, error: "Webhook no disponible en esta Preview." }, { status: 503 });
+  }
   try {
     const rawBody = await request.text();
 

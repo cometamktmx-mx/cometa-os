@@ -54,6 +54,7 @@ export type PosUser = {
   email: string | null;
   role: "admin" | "client";
   isAdmin: boolean;
+  brandWebRole?: "owner" | "admin" | null;
 };
 
 export type PosBranding = {
@@ -241,7 +242,10 @@ export default function PosShell({
             email: data.user.email || null,
             role: data.user.role === "admin" ? "admin" : "client",
             isAdmin: Boolean(data.user.isAdmin),
+            brandWebRole: data.membership?.role === "owner" || data.membership?.role === "admin" ? data.membership.role : null,
           });
+        } else {
+          setUser(null);
         }
 
         setLifecycle(data.lifecycle);
@@ -317,7 +321,8 @@ export default function PosShell({
         setBrand({ slug: data.brand.slug, name: data.brand.name || initialBrand.name,
           industry: data.brand.industry || "Comercio", brandId: data.brand.id || null, brandExists: Boolean(data.brand.id) });
         setUser(data.user ? { id: String(data.user.userId || ""), email: data.user.email || null,
-          role: data.user.role === "admin" ? "admin" : "client", isAdmin: Boolean(data.user.isAdmin) } : null);
+          role: data.user.role === "admin" ? "admin" : "client", isAdmin: Boolean(data.user.isAdmin),
+          brandWebRole: data.membership?.role === "owner" || data.membership?.role === "admin" ? data.membership.role : null } : null);
         setLifecycle(data.lifecycle);
         setEffectiveCommercialAccess(data.effectiveCommercialAccess);
         setEffectiveEntitlements(data.effectiveEntitlements.entitlements);
@@ -352,7 +357,7 @@ export default function PosShell({
     const belongsToCurrentBrand = loadedBrandSlug === brandSlug;
     return {
       brand: belongsToCurrentBrand ? brand : initialBrand,
-      user,
+      user: belongsToCurrentBrand ? user : null,
       isLoading,
       loadError,
       lifecycle: belongsToCurrentBrand ? lifecycle : null,

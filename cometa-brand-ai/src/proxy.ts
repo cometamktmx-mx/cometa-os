@@ -8,6 +8,32 @@ import { isPublicComuRoute } from "./lib/comu/public-routes";
 import { comuLoginHref, isComuBuyerPrivatePath } from "./lib/comu/auth-navigation";
 import { assertBetaBackend, betaPublicPath } from "./lib/pos/beta-policy";
 import { isClosedComuPurchaseRequest } from "./lib/comu/purchase-access";
+import { isMagentaLaunchPreview } from "./lib/comu/magenta-preview-isolation";
+import { isAllowedMagentaPreviewApi, isAllowedMagentaPreviewPage, isAllowedMagentaPreviewTestActivationBody, isAllowedMagentaPreviewTestOrderBody, isAllowedMagentaPreviewTestRestoreBody, isAllowedMagentaPreviewCarrierContextBody, isAllowedMagentaPreviewCloseShippingBody, isMagentaPreviewRuntimeConfigured } from "./lib/comu/magenta-preview-api";
+
+// Inspect a clone without consuming the handler's body. Bound bytes while
+// reading, including requests without a trustworthy Content-Length.
+async function allowedPreviewMutationRequest(request: NextRequest, validate: (value: unknown) => boolean, maxBytes = 2048): Promise<boolean> {
+  if (request.headers.get("origin") !== request.nextUrl.origin || !/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get("content-type") ?? "")) return false;
+  const length = request.headers.get("content-length");
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > maxBytes)) return false;
+  try {
+    const body = request.clone().body;
+    if (!body) return false;
+    const reader = body.getReader(), chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) { void reader.cancel(); return false; }
+      chunks.push(value);
+    }
+    const bytes = new Uint8Array(size); let offset = 0;
+    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+    return validate(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+  } catch { return false; }
+}
 
 const publicRoutes = [
   "/manifest.json",
@@ -172,11 +198,34 @@ function forbiddenJson(authResponse: NextResponse) {
 }
 
 export async function proxy(request: NextRequest) {
+  const pathname = request.nextUrl.pathname;
+  const isApiRequest = pathname === "/api" || pathname.startsWith("/api/");
+  const isReadRequest = request.method === "GET" || request.method === "HEAD";
+  if (isMagentaLaunchPreview()) {
+    if (!isMagentaPreviewRuntimeConfigured()) return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_NOT_CONFIGURED" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    if (isApiRequest ? !isAllowedMagentaPreviewApi(pathname, request.method, request.nextUrl.searchParams) : !isReadRequest || !isAllowedMagentaPreviewPage(pathname)) {
+      return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_API_DISABLED" }, { status: 503, headers: { "Cache-Control": "no-store" } });
+    }
+    if (pathname.replace(/\/+$/, "") === "/api/pos/online-store/operations" && request.method === "POST" && !(await allowedPreviewMutationRequest(request, value => isAllowedMagentaPreviewTestOrderBody(value) || isAllowedMagentaPreviewCloseShippingBody(value)))) {
+      return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_ORDER_DENIED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+    if (pathname.replace(/\/+$/, "") === "/api/pos/online-store/payments" && request.method === "POST" && !(await allowedPreviewMutationRequest(request, value => isAllowedMagentaPreviewTestActivationBody(value) || isAllowedMagentaPreviewTestRestoreBody(value)))) {
+      return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_PAYMENT_DENIED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+    if (pathname.replace(/\/+$/, "") === "/api/pos/online-store/carrier-context" && request.method === "PUT" && !(await allowedPreviewMutationRequest(request, isAllowedMagentaPreviewCarrierContextBody, 65000))) {
+      return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_CARRIER_CONTEXT_DENIED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+    // Logout requires the same origin before reaching the existing
+    // own-session handler; other deployments retain their behavior.
+    if (pathname.replace(/\/+$/, "") === "/api/pos/session" && request.method === "DELETE" && request.headers.get("origin") !== request.nextUrl.origin) {
+      return NextResponse.json({ ok: false, code: "MAGENTA_PREVIEW_ORIGIN_DENIED" }, { status: 403, headers: { "Cache-Control": "no-store" } });
+    }
+    if (pathname === "/" || pathname === "/entry") return NextResponse.redirect(new URL("/brand/magenta-preview/pos/online-store", request.url));
+  }
   if (isClosedComuPurchaseRequest(request.nextUrl.pathname, request.method)) {
     if (request.nextUrl.pathname.startsWith("/api/")) return NextResponse.json({ ok: false, code: "COMU_PURCHASES_CLOSED", error: "Las compras públicas todavía no están habilitadas. El acceso para vendedores sigue disponible." }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
     return new NextResponse('<!doctype html><html lang="es"><meta name="viewport" content="width=device-width,initial-scale=1"><title>COMU · Compras próximamente</title><body style="background:#f8f5f0;color:#173e35;font-family:system-ui;padding:8vw"><h1>Estamos preparando las compras en COMU.</h1><p>El ingreso y la operación de vendedores siguen disponibles.</p><a href="/comu/sell">Vende en COMU</a> · <a href="/comu">Volver a COMU</a></body></html>', { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "private, no-store" } });
   }
-  const pathname = request.nextUrl.pathname;
   if (process.env.COMETA_RUNTIME_ENV === "beta" || process.env.POS_MOBILE_ENV === "beta") {
     try { assertBetaBackend(process.env); }
     catch { return NextResponse.json({ error: "Beta no configurada" }, { status: 503, headers: { "Cache-Control": "no-store" } }); }

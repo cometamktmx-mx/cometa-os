@@ -2,6 +2,7 @@ import fs from 'node:fs';import path from 'node:path';import vm from 'node:vm';i
 const require=createRequire(import.meta.url),React=require('react'),{renderToStaticMarkup}=require('react-dom/server'),cache=new Map();let selected='';
 function load(file){file=path.resolve(file);if(cache.has(file))return cache.get(file);const loaded={exports:{}};cache.set(file,loaded.exports);const link=({href,children,...props})=>React.createElement('a',{href,...props},children);
  const deps=name=>{
+  if(name.endsWith('.module.css'))return {__esModule:true,default:{}};
   if(name==='next/link')return {__esModule:true,default:link};
   if(name==='next/image')return {__esModule:true,default:({unoptimized,...props})=>{void unoptimized;return React.createElement('img',props);}};
   if(name==='next/navigation')return {useSearchParams:()=>new URLSearchParams(selected?'order='+selected:'')};
@@ -16,7 +17,13 @@ const presentation=load('packages/own-storefront/order-presentation.ts');
 for(const [code,label] of Object.entries({CREATED:'Pedido creado',PAYMENT_PAID:'Pago confirmado',PAYMENT_EXPIRED:'Pago vencido',PREPARING:'Preparación iniciada',SHIPPED:'Pedido enviado',DELIVERED:'Pedido entregado',CANCELLED:'Pedido cancelado'}))assert.equal(presentation.orderEventLabel(code),label);
 assert.equal(presentation.orderEventLabel('UNKNOWN_INTERNAL'),'Pedido actualizado');assert.equal(presentation.orderStateLabel('UNKNOWN_INTERNAL'),'Estado por confirmar');assert.equal(presentation.orderStateLabel('READY','PICKUP'),'Listo para recoger');
 assert.equal(presentation.orderEventLabel('constructor'),'Pedido actualizado');assert.equal(presentation.orderStateLabel('toString'),'Estado por confirmar');
-const sidebar=load('src/app/brand/[brandSlug]/components/pos-sidebar.tsx'),nav=sidebar.POS_NAV_ITEMS,sales=nav.findIndex(x=>x.route==='sales');assert.equal(nav[sales+1].route,'online-store/orders');assert.equal(nav[sales+1].section,'Operación');assert.equal(nav.filter(x=>x.route==='online-store').length,1);assert.equal(nav.find(x=>x.route==='online-store').section,'Sistema');assert.ok(!nav.some(x=>x.route.includes('appearance')));assert.equal(nav[sales+1].retailOnly,true);
+const sidebar=load('src/app/brand/[brandSlug]/components/pos-sidebar.tsx'),nav=sidebar.POS_NAV_ITEMS;
+const sales=nav.findIndex(x=>x.route==='sales'),notes=nav.findIndex(x=>x.route==='orders'),onlineOrders=nav.findIndex(x=>x.route==='online-store/orders');
+for(const route of ['sales','orders','online-store/orders'])assert.equal(nav.filter(x=>x.route===route).length,1,route);
+assert.ok(sales<notes&&notes<onlineOrders,'Ventas, Notas y apartados, y Pedidos online mantienen su orden');
+for(const index of [sales,notes,onlineOrders])assert.equal(nav[index].section,'Operación');
+for(const index of [notes,onlineOrders])assert.equal(nav[index].retailOnly,true);
+assert.equal(nav.filter(x=>x.route==='online-store').length,1);assert.equal(nav.find(x=>x.route==='online-store').section,'Sistema');assert.ok(!nav.some(x=>x.route.includes('appearance')));
 assert.equal(sidebar.isActivePath({pathname:'/brand/fixture/pos/online-store/orders',href:'/brand/fixture/pos/online-store',isHome:false}),false);
 assert.equal(sidebar.isActivePath({pathname:'/brand/fixture/pos/online-store/orders',href:'/brand/fixture/pos/online-store/orders',isHome:false}),true);
 const id='11111111-1111-4111-8111-111111111111',order={id,status:'PAID',payment_method:'STRIPE',delivery_method:'PICKUP',preparation_status:'NEW',delivery_status:'PENDING',tracking:null,refund_required:false,operation_revision:0,currency:'MXN',total_cents:9000,subtotal_cents:9000,shipping_cents:0,created_at:'2026-10-14T12:00:00Z',contact:{name:'Cliente',email:'test@example.test',phone:'5555555555'},delivery_snapshot:{pickup:{address:'Sucursal histórica',hours:'10–18',instructions:'Presentar folio'}}};
@@ -27,6 +34,9 @@ const html=render();for(const text of ['Nombre histórico','Referencia actual de
 assert.ok(render({...order,preparation_status:'READY'}).includes('Marcar como entregado'));assert.ok(!render({...order,status:'PENDING'}).includes('Preparar pedido'));
 assert.ok(render(order,{...item,snapshot:{name:'Histórico'}}).includes('No desglosados'));assert.equal(presentation.orderAmounts(order,[item]).discount,1000);
 assert.ok(render(order,{...item,snapshot:{...item.snapshot,sku:'SKU-HISTORICO',options:{Talla:'M'}},imageUrl:'https://example.test/snapshot.webp'}).includes('SKU-HISTORICO'));
+const structured=render(order,{...item,snapshot:{...item.snapshot,variantName:'S ? BUBBLE GUM',options:{talla:'S',color:'BUBBLE GUM'}}});assert.ok(structured.includes('S · BUBBLE GUM'));assert.ok(!structured.includes('S ? BUBBLE GUM'));
+const oldSnapshot=render(order,{...item,snapshot:{...item.snapshot,variantName:'S ? BUBBLE GUM'}});assert.ok(oldSnapshot.includes('S · BUBBLE GUM'));
+const naturalQuestion=render(order,{...item,snapshot:{...item.snapshot,variantName:'¿Qué ? Cómo?'}});assert.ok(naturalQuestion.includes('¿Qué ? Cómo?'));
 assert.ok(render(order,{...item,fallbackImageUrl:'https://example.test/current.webp'}).includes('Imagen actual'));
 const {StoreOperations}=load('src/app/brand/[brandSlug]/pos/online-store/operations.tsx');selected=id;
 const page=renderToStaticMarkup(React.createElement(StoreOperations,{ordersView:true}));assert.ok(page.includes('Volver a pedidos'));assert.ok(!page.includes('Apariencia'));assert.ok(!page.includes('Configuración de tienda'));

@@ -1,0 +1,32 @@
+.movement-newsletter-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:20px;background:rgba(16,14,15,.76);animation:movement-dialog-in .2s ease-out}
+.movement-newsletter{position:relative;display:grid;grid-template-columns:1fr 1fr;width:min(880px,100%);max-height:min(720px,calc(100dvh - 40px));overflow:auto;background:#c90052;color:#fff;box-shadow:0 18px 60px #0005}
+.movement-newsletter-image,.movement-newsletter-empty{width:100%;height:100%;min-height:420px;object-fit:cover;background:#e7ded9}
+.movement-newsletter-copy{padding:clamp(28px,5vw,56px);display:flex;flex-direction:column;justify-content:center;gap:13px}
+.movement-newsletter-copy h2{font-family:'Magenta Movimiento',sans-serif;font-size:clamp(40px,5vw,64px);font-weight:400;line-height:1.1;text-transform:uppercase;margin:0;letter-spacing:0}
+.movement-newsletter-copy p{margin:0;line-height:1.5}.movement-newsletter-kicker{font-size:10px;letter-spacing:.18em;font-weight:700}.movement-newsletter-copy form{display:grid;gap:10px}.movement-newsletter-copy form>label:first-child{font-weight:700;font-size:13px}
+.movement-newsletter-copy input[type=email]{min-width:0;width:100%;padding:14px;background:#fff;color:#151515;border:1px solid #fff;font:inherit}
+.movement-newsletter-copy form button[type=submit]{border:0;background:#fff;color:#181818;padding:14px;min-height:46px;text-align:left;font-weight:700;display:flex;justify-content:space-between;gap:10px}.movement-newsletter-copy form button:disabled{opacity:.65}
+.movement-newsletter-consent{display:flex;align-items:start;gap:8px;font-size:13px}.movement-newsletter-consent input{margin-top:3px;accent-color:#151515}.movement-newsletter-hint{font-size:11px}.movement-newsletter-copy details{font-size:13px}.movement-newsletter-copy summary{cursor:pointer;text-decoration:underline}.movement-newsletter-policy{max-height:100px;overflow:auto;white-space:pre-wrap;padding:8px 0}
+.movement-newsletter-close{position:absolute;top:8px;right:12px;z-index:1;border:0;background:transparent;color:#fff;font-size:38px;line-height:1;min-width:44px;min-height:44px}.movement-newsletter-later{align-self:center;background:transparent;color:#fff;border:0;text-decoration:underline;padding:8px;min-height:44px}.movement-newsletter :focus-visible{outline:3px solid #151515;outline-offset:3px}
+@keyframes movement-dialog-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@media(max-width:700px){.movement-newsletter-backdrop{padding:12px}.movement-newsletter{display:flex;flex-direction:column;max-height:calc(100dvh - 24px)}.movement-newsletter-image,.movement-newsletter-empty{height:145px;min-height:145px;object-position:center 35%}.movement-newsletter-copy{padding:24px;gap:10px}.movement-newsletter-copy h2{font-size:40px}.movement-newsletter-close{background:#252122b3;border-radius:50%}}
+@media(prefers-reduced-motion:reduce){.movement-newsletter-backdrop{animation:none}}
+.movement-newsletter-media{display:block;min-width:0;min-height:420px}
+.movement-newsletter-media .movement-newsletter-image{object-position:var(--movement-image-x,50%) var(--movement-image-y,50%)}
+.movement-newsletter.movement-design[data-design-bg]{background:var(--movement-design-bg)}
+.movement-newsletter.movement-design[data-design-color]{color:var(--movement-design-color)}
+.movement-newsletter.movement-design{text-align:var(--movement-design-align);font-size:var(--movement-design-text)}
+.movement-newsletter.movement-design .movement-newsletter-copy{padding-block:var(--movement-design-padding)}
+.movement-newsletter.movement-design h2{font-size:var(--movement-design-title)}
+.movement-newsletter.movement-design[data-design-font] h2{font-family:var(--movement-design-font)}
+.movement-newsletter.movement-design .movement-newsletter-copy p{font-size:var(--movement-design-text)}
+.movement-newsletter.movement-design form button[type=submit]{border-radius:var(--movement-design-button-radius)}
+.movement-newsletter.movement-design[data-design-button-bg] form button[type=submit]{background:var(--movement-design-button-bg)}
+.movement-newsletter.movement-design[data-design-button-color] form button[type=submit]{color:var(--movement-design-button-color)}
+@media(max-width:700px){
+ .movement-newsletter-media{height:145px;min-height:145px}
+ .movement-newsletter-media .movement-newsletter-image{object-position:var(--movement-image-mobile-x,50%) var(--movement-image-mobile-y,35%)}
+ .movement-newsletter.movement-design .movement-newsletter-copy{padding-block:var(--movement-design-padding-mobile)}
+ .movement-newsletter.movement-design h2{font-size:var(--movement-design-title-mobile)}
+ .movement-newsletter.movement-design .movement-newsletter-copy p{font-size:var(--movement-design-text-mobile)}
+}

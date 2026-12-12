@@ -1,0 +1,55 @@
+// Synthetic React state and transport; this does not open a browser or create an order.
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+import assert from 'node:assert/strict';
+import {createRequire} from 'node:module';
+const require=createRequire(import.meta.url);
+const source=ts.transpileModule(fs.readFileSync('apps/magenta-storefront/lib/atelier-controls.tsx','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
+const productSource=ts.transpileModule(fs.readFileSync('packages/own-storefront/product-contract.ts','utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
+const productModule={exports:{}};vm.runInNewContext(productSource,{module:productModule,exports:productModule.exports,require});
+let cursor=0,tree,mediaFails=false,releaseOldMedia,mediaCalls=0,discount=0,lines=[{productId:'product',variantId:'variant',quantity:2}];
+const slots=[],effects=[];
+const hooks={useState:init=>{const i=cursor++;if(!(i in slots))slots[i]=typeof init==='function'?init():init;return [slots[i],v=>slots[i]=typeof v==='function'?v(slots[i]):v];},useRef:init=>{const i=cursor++;return slots[i]??(slots[i]={current:init});},useEffect:f=>effects.push(f)};
+const listeners={};
+const quote=()=>({brandId:'brand',currency:'MXN',items:lines.map(l=>({...l,name:'Prenda',variantName:'S ? cielo',unitCents:7500-discount,totalCents:l.quantity*(7500-discount),available:true})),subtotalCents:lines.reduce((n,l)=>n+l.quantity*(7500-discount),0),discountCents:lines.reduce((n,l)=>n+l.quantity*discount,0),shippingCents:null,totalCents:null,blockers:[]});
+const money=n=>'$'+(n/100).toFixed(2);
+const module={exports:{}};
+vm.runInNewContext(source,{module,exports:module.exports,window:{addEventListener:(n,f)=>{listeners[n]=f;},removeEventListener(){}},fetch:async(url,options)=>{
+ if(url==='/api/checkout')return {ok:true,json:async()=>quote()};
+ if(url==='/api/bolsa/media'){
+  mediaCalls++;const request=JSON.parse(options.body);
+  assert.deepEqual(JSON.parse(JSON.stringify(request)),{lines:lines.map(({productId,variantId})=>({productId,variantId}))});
+  if(mediaFails)return {ok:false};
+  if(mediaCalls===1)return await new Promise(resolve=>{releaseOldMedia=()=>resolve({ok:true,json:async()=>({images:{variant:{url:'/old.jpg',kind:'color'}}})});});
+  return {ok:true,json:async()=>({images:{variant:{url:'/general.jpg',kind:'general'}},variants:{variant:{options:{size:'M'},colorName:'azul'}}})};
+ }
+ throw Error('Unexpected request '+url);
+},require:n=>n==='react'?hooks:n==='next/link'?{__esModule:true,default:'a'}:n==='./atelier-logo'?{AtelierLogo:()=>null}:n==='./atelier-bag.css'?{}:n.endsWith('/bag')?{readBag:()=>lines,editBag:async(_brand,id,quantity)=>{lines=quantity?lines.map(l=>l.variantId===id?{...l,quantity}:l):lines.filter(l=>l.variantId!==id);return lines;}}:n.endsWith('/checkout-contract')?{money}:n.endsWith('/product-contract')?productModule.exports:n.endsWith('/movement-style')?{}:n.endsWith('/movement-arrow')?{MovementArrow:()=>null}:require(n)});
+const render=()=>{cursor=0;effects.length=0;tree=module.exports.AtelierHeader({brandId:'brand',name:'Marca',logo:'',announcement:'',navigation:[]});return tree;};
+const nodes=()=>{const found=[];const visit=x=>{if(Array.isArray(x))return x.forEach(visit);if(x&&typeof x==='object'){found.push(x);visit(x.props?.children);}};visit(tree);return found;};
+const button=label=>nodes().find(n=>n.type==='button'&&n.props?.['aria-label']===label);
+const settle=async()=>{for(let i=0;i<40;i++)await Promise.resolve();render();};
+render();effects[0]();render();const dialog=nodes().find(n=>n.type==='dialog'&&n.props.className==='atelier-bag');dialog.props.ref.current={open:false,showModal(){this.open=true;},close(){this.open=false;}};
+button('Abrir bolsa: 2 unidades').props.onClick();await settle();
+assert.ok(nodes().some(n=>n.props?.children==='Se calcula después'));
+assert.ok(nodes().some(n=>n.props?.children==='$150.00'));
+assert.ok(!nodes().some(n=>n.props?.children==='Envío gratis'));
+button('Aumentar cantidad de Prenda S · cielo').props.onClick();await settle();
+assert.equal(lines[0].quantity,3);
+assert.ok(nodes().some(n=>n.props?.children==='$225.00'));
+assert.ok(nodes().some(n=>n.props?.children==='Imagen general'));
+assert.ok(nodes().some(n=>n.type===module.exports.AtelierProductImage&&n.props.src==='/general.jpg'));
+assert.ok(nodes().some(n=>n.props?.children==='azul · M'),'the color and size come from the published variant');
+releaseOldMedia();await settle();
+assert.ok(nodes().some(n=>n.type===module.exports.AtelierProductImage&&n.props.src==='/general.jpg'),'old media cannot replace the current variant presentation');
+mediaFails=true;button('Reducir cantidad de Prenda azul · M').props.onClick();await settle();
+assert.ok(nodes().some(n=>n.type===module.exports.AtelierProductImage&&n.props.src===undefined),'missing media keeps a visible fallback');
+assert.equal(lines[0].quantity,2);
+discount=500;button('Abrir bolsa: 2 unidades').props.onClick();await settle();
+assert.ok(nodes().some(n=>n.props?.children==='$150.00'),'regular products shown before discount');
+assert.ok(nodes().some(n=>n.props?.children==='$140.00'),'subtotal reflects POS discount once');
+button('Eliminar Prenda S · cielo').props.onClick();await settle();
+assert.equal(lines.length,0);
+assert.ok(nodes().some(n=>n.props?.children==='Tu próximo favorito está esperando.'));
+console.log('PASS bag drawer: variant identity, quantity and removal, subtotal without invented shipping, missing image, stale media and general-image notice; synthetic UI.');

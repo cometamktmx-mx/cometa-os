@@ -28,7 +28,25 @@ export async function GET(request:Request){try{
  if(scope&&location&&scope!==location)throw new PosApiError(403,"POS_PERMISSION_REQUIRED","Sucursal no autorizada.");
  const method=u.searchParams.get("method")||null;
  if(method&&!['cash','card','transfer','wallet','other'].includes(method))throw new PosApiError(400,"POS_VALIDATION_ERROR","Método inválido.");
- const r=await c.admin.rpc("pos_retail_report_v1",{p_brand:c.brand.slug,p_from:from,p_to:to,p_location:scope||location,p_staff:uuidValue(u.searchParams.get("staff"),"staff",false),p_register:uuidValue(u.searchParams.get("register"),"register",false),p_session:uuidValue(u.searchParams.get("session"),"session",false),p_method:method});
+ const staff=uuidValue(u.searchParams.get("staff"),"staff",false),register=uuidValue(u.searchParams.get("register"),"register",false),session=uuidValue(u.searchParams.get("session"),"session",false);
+ const online=u.searchParams.get("online")==="1";
+ if(online){
+  // This report is deliberately opt-in per brand. The shared POS report and
+  // cash summaries stay unchanged for every other brand.
+  const allowed=(process.env.STOREFRONT_ONLINE_FINANCE_BRANDS||"").split(",").map(x=>x.trim()).filter(Boolean);
+  if(!allowed.includes(c.brand.slug))return ok({enabled:false});
+  if(c.device?.locationId&&operator.locationId&&c.device.locationId!==operator.locationId)throw new PosApiError(403,"POS_PERMISSION_REQUIRED","Sucursal no autorizada.");
+  if(staff||register||session||method)return ok({enabled:true,unsupportedFilters:true});
+  const result=await c.admin.rpc("store_online_finance_dates_v1",{p_brand:c.brand.slug,p_from:from,p_to:to,p_location:scope||location});
+  if(result.error||!result.data){
+   const message=result.error?.message||"";
+   if(message.includes("POS_REPORTS_SELECT_LOCATION_TIMEZONE"))throw new PosApiError(409,"POS_WEB_CONFLICT","Selecciona una sucursal: existen distintas zonas horarias o monedas.");
+   if(message.includes("POS_REPORTS_INVALID_RANGE"))throw new PosApiError(409,"POS_WEB_CONFLICT","Reduce o revisa el periodo solicitado.");
+   throw new PosApiError(503,"POS_WEB_LOOKUP_FAILED","No se pudo consultar el reporte online. No se muestran datos parciales.");
+  }
+  return ok({enabled:true,data:result.data});
+ }
+ const r=await c.admin.rpc("pos_retail_report_v1",{p_brand:c.brand.slug,p_from:from,p_to:to,p_location:scope||location,p_staff:staff,p_register:register,p_session:session,p_method:method});
  if(r.error)throw new PosApiError(409,"POS_WEB_CONFLICT",r.error.message.includes("TIMEZONE")?"Selecciona una sucursal: existen distintas zonas horarias.":r.error.message.includes("RANGE")?"Reduce o revisa el periodo solicitado.":"No se pudo consultar el reporte. No se muestran totales parciales.");
  return ok({data:r.data});
 }catch(e){return handlePosError(e);}}

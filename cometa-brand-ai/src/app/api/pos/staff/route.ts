@@ -3,13 +3,16 @@ import { canManagePosStaff, getStaffSession, getPosMode, hashStaffPin } from "@/
 import { retailPermissions, RETAIL_DEFAULTS, RETAIL_PERMISSIONS, type RetailRole } from "@/lib/pos/retail-permissions";
 import { isPosStaffRole, staffHasRole } from "@/lib/pos/staff-shared";
 import { requirePosCommercialAccess } from "@/lib/pos/access";
+import { isMagentaLaunchPreview } from "@/lib/comu/magenta-preview-isolation";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const context = await requirePosContext(getBrandSlugFromUrl(request));
+    const slug = getBrandSlugFromUrl(request);
+    assertPreviewStaffBrand(slug);
+    const context = await requirePosContext(slug);
     await requireStaffAdministrator(context, false);
     const multiRole = await getPosMode(context) !== "RETAIL";
     const { data, error } = await context.admin.from("pos_staff").select("id,name,role,retail_role,retail_permissions,location_id,active,locked_until,created_at,updated_at,roles:pos_staff_roles(role,active)").eq("brand_slug", context.brand.slug).order("name");
@@ -21,8 +24,12 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const body = await readJsonBody<Record<string, unknown>>(request);
-    const context = await requirePosContext(requiredText(body.brandSlug, "brandSlug", 120));
+    const slug = requiredText(body.brandSlug, "brandSlug", 120);
+    assertPreviewStaffBrand(slug);
+    const context = await requirePosContext(slug);
     const bootstrap = await requireStaffAdministrator(context, true);
+    if (isMagentaLaunchPreview() && bootstrap !== "empty") throw new PosApiError(403, "MAGENTA_PREVIEW_BOOTSTRAP_ONLY", "La Preview solo permite crear el primer operador.");
+    if (isMagentaLaunchPreview() && await getPosMode(context) !== "RETAIL") throw new PosApiError(403, "MAGENTA_PREVIEW_RETAIL_REQUIRED", "La Preview requiere el perfil de comercio de pruebas.");
     const roles = parseRoles(body.roles);
     const role = roles?.[0] || requiredText(body.role, "role", 20).toUpperCase();
     if (!isPosStaffRole(role)) throw new PosApiError(400, "POS_STAFF_ROLE_INVALID", "El rol operativo no es válido.");
@@ -63,11 +70,16 @@ async function assertLocation(context: Awaited<ReturnType<typeof requirePosConte
   if (!data) throw new PosApiError(400, "POS_STAFF_LOCATION_INVALID", "La sucursal no pertenece a esta marca.");
 }
 
+function assertPreviewStaffBrand(slug: string) {
+  if (isMagentaLaunchPreview() && slug !== "magenta-preview") throw new PosApiError(403, "MAGENTA_PREVIEW_BRAND_FORBIDDEN", "La Preview solo permite la marca de pruebas.");
+}
+
 async function requireStaffAdministrator(context: Awaited<ReturnType<typeof requirePosContext>>, allowFirstRun: boolean) {
   await requirePosCommercialAccess(context, "pos.access");
   if (!canManagePosStaff(context)) throw new PosApiError(403, "POS_STAFF_MANAGE_REQUIRED", "No tienes permiso para administrar operadores.");
   const { data: rows, error } = await context.admin.from("pos_staff").select("role,retail_permissions").eq("brand_slug", context.brand.slug).eq("active", true);
   if (error) throw new PosApiError(500, "POS_STAFF_COUNT_FAILED", "No se pudo validar el equipo operativo.");
+  if (isMagentaLaunchPreview() && allowFirstRun && (rows || []).length > 0) throw new PosApiError(403, "MAGENTA_PREVIEW_BOOTSTRAP_ONLY", "La Preview solo permite crear el primer operador.");
   const firstRun = await getPosMode(context)==="RETAIL" ? !(rows||[]).some(row=>row.role==="ADMIN"&&(!row.retail_permissions || row.retail_permissions.includes("STAFF")&&row.retail_permissions.includes("SETTINGS"))) : (rows || []).length === 0;
   if (firstRun && (allowFirstRun || await getPosMode(context) === "RETAIL")) return "empty" as const;
   const session = await getStaffSession(context);
@@ -94,6 +106,9 @@ async function saveStaff(context: Awaited<ReturnType<typeof requirePosContext>>,
   }
   if (body.permissions !== undefined) fields.retail_permissions=body.permissions;
   if (fields.retail_permissions !== undefined && (!Array.isArray(fields.retail_permissions) || !fields.retail_permissions.every(p=>typeof p === "string" && Object.hasOwn(RETAIL_PERMISSIONS,p)))) throw new PosApiError(400,"POS_PERMISSION_REQUIRED","Permisos inválidos.");
+  // The test bootstrap needs only staff administration and online-store access.
+  // Never accept broader permissions from the Preview request body.
+  if (isMagentaLaunchPreview() && args.p_staff_id === null) { fields.role = "ADMIN"; fields.retail_role = "ADMIN"; fields.retail_permissions = ["STAFF", "SETTINGS"]; }
   if (fields.role && fields.role!=="ADMIN" && Array.isArray(fields.retail_permissions) && fields.retail_permissions.includes("STAFF")) throw new PosApiError(400,"POS_PERMISSION_REQUIRED","Administrar usuarios requiere el rol Administrador.");
   if (body.active !== undefined) fields.active=body.active === true;
   return context.admin.rpc("pos_retail_staff_save_v1", {p_brand:args.p_brand_slug,p_host:args.p_host_user_id,p_session:args.p_session_id,p_staff:args.p_staff_id,p_fields:fields});
