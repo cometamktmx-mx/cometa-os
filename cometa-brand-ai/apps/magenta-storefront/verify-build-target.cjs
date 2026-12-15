@@ -1,5 +1,12 @@
 // Preserve the deployed production guard. Preview is restricted to the existing
 // isolated Magenta test project and may never receive live payment credentials.
+function hasExplicitPreviewHold(value) {
+  if (typeof value !== 'string') return false;
+  const brands = value.split(',').map(brand => brand.trim());
+  const isValidSlug = brand => brand.length <= 80 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(brand);
+  return brands.length <= 32 && brands.every(isValidSlug) && brands.includes('magenta-preview');
+}
+
 if (process.env.VERCEL_ENV !== undefined || process.env.VERCEL === '1') {
   if (process.env.VERCEL_ENV === 'preview') {
     const liveCredentials = [
@@ -19,6 +26,11 @@ if (process.env.VERCEL_ENV !== undefined || process.env.VERCEL === '1') {
           !process.env.STOREFRONT_STRIPE_TEST_SECRET_KEY.startsWith('sk_test_')) ||
         liveCredentials.some(value => value && value !== 'PREVIEW_DISABLED')) {
       throw Error('ISOLATED_PREVIEW_TARGET_REQUIRED');
+    }
+    // Mirror the runtime hold grammar and require an explicit test-brand entry.
+    // Invalid configuration must not count as an explicitly configured hold.
+    if (!hasExplicitPreviewHold(process.env.STOREFRONT_PURCHASE_BLOCKED_BRANDS)) {
+      throw Error('ISOLATED_PREVIEW_HOLD_REQUIRED');
     }
     console.log('Isolated Preview backend and test-mode isolation verified');
   } else {

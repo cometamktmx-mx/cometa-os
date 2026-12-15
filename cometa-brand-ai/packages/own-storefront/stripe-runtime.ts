@@ -21,8 +21,11 @@ function purchaseHoldBrands(brandSlug:string,env:Record<string,string|undefined>
 }
 export function storePurchasesBlocked(brandSlug:string,env:Record<string,string|undefined>=process.env){
  const brands=purchaseHoldBrands(brandSlug,env);
- // An invalid hold configuration fails closed, rather than silently opening.
- return brands===false||!!brands?.includes(brandSlug);
+ // This test storefront must remain held even when its explicit hold is missing.
+ // Do not change the configured-hold semantics for production or other brands.
+ return brands===false||
+  (env.VERCEL_ENV==='preview'&&brandSlug==='magenta-preview'&&!brands?.includes(brandSlug))||
+  !!brands?.includes(brandSlug);
 }
 export function storeExplicitPurchaseHold(brandSlug:string,env:Record<string,string|undefined>=process.env){
  const brands=purchaseHoldBrands(brandSlug,env);

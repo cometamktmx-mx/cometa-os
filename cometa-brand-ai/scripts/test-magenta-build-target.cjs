@@ -16,6 +16,7 @@ const preview = {
   STOREFRONT_SUPABASE_URL: 'https://ephmrsjnpkcgddulvckj.supabase.co',
   STOREFRONT_BRAND_SLUG: 'magenta-preview',
   STOREFRONT_PAYMENTS_MODE: 'test', STOREFRONT_LIVE_ENABLED: 'false',
+  STOREFRONT_PURCHASE_BLOCKED_BRANDS: 'magenta-preview',
 };
 function run(env) {
   return spawnSync(process.execPath, [guard], { env, encoding: 'utf8' });
@@ -29,6 +30,7 @@ function rejects(env, code) {
 
 test('production keeps the original exact backend and live mode checks', () => {
   accepts(production);
+  accepts({ ...production, STOREFRONT_PURCHASE_BLOCKED_BRANDS: 'invalid_value,' });
   rejects({ ...production, STOREFRONT_SUPABASE_URL: preview.STOREFRONT_SUPABASE_URL }, 'CONFIRMED_PRODUCTION_TARGET_REQUIRED');
   rejects({ ...production, STOREFRONT_PAYMENTS_MODE: 'test' }, 'CONFIRMED_PRODUCTION_TARGET_REQUIRED');
   rejects({ ...production, VERCEL_ENV: 'development' }, 'CONFIRMED_PRODUCTION_TARGET_REQUIRED');
@@ -53,6 +55,16 @@ test('Preview requires the isolated backend, test brand, and explicit test-only 
   rejects({ ...preview, STOREFRONT_STRIPE_TEST_SECRET_KEY: 'not-a-test-key' }, 'ISOLATED_PREVIEW_TARGET_REQUIRED');
   for (const key of ['STOREFRONT_STRIPE_LIVE_SECRET_KEY', 'STOREFRONT_STRIPE_LIVE_WEBHOOK_SECRET', 'STOREFRONT_STRIPE_LIVE_CONNECT_WEBHOOK_SECRET', 'STOREFRONT_LIVE_ONBOARDING_SECRET_KEY']) {
     rejects({ ...preview, [key]: 'not-disabled' }, 'ISOLATED_PREVIEW_TARGET_REQUIRED');
+  }
+});
+
+test('Preview requires a valid explicit hold for the test brand', () => {
+  accepts({ ...preview, STOREFRONT_PURCHASE_BLOCKED_BRANDS: 'otra-marca, magenta-preview' });
+  accepts({ ...preview, STOREFRONT_PURCHASE_BLOCKED_BRANDS: Array(32).fill('magenta-preview').join(',') });
+  for (const value of [undefined, '', 'otra-marca', 'MAGENTA-PREVIEW', 'magenta-preview,',
+    'magenta-preview,otra_marca', `magenta-preview,${'x'.repeat(81)}`,
+    Array(33).fill('magenta-preview').join(',')]) {
+    rejects({ ...preview, STOREFRONT_PURCHASE_BLOCKED_BRANDS: value }, 'ISOLATED_PREVIEW_HOLD_REQUIRED');
   }
 });
 
