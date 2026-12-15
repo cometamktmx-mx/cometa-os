@@ -2,6 +2,7 @@ import { requirePosMutationAccess } from "@/lib/pos/mutation-access";
 import { randomUUID } from "node:crypto";
 import { assertWebAdministrator } from "@/lib/pos/product-web";
 import { getPosMode } from "@/lib/pos/staff-server";
+import { optimizeWebImage } from "@/lib/pos/web-image-optimize";
 import {
   getBrandSlugFromUrl,
   handlePosError,
@@ -30,6 +31,33 @@ type DeleteImageBody = {
   imageUrl?: unknown;
 };
 
+async function boundedWebForm(request: Request): Promise<FormData> {
+  const type = request.headers.get("content-type") ?? "";
+  const limit = MAX_FILE_SIZE + 65536;
+  if (!/^multipart\/form-data\s*;/i.test(type) || !request.body) throw new PosApiError(400, "POS_PRODUCT_IMAGE_FORM_INVALID", "La carga de imagen no es válida.");
+  const length = request.headers.get("content-length");
+  if (length !== null && (!/^\d+$/.test(length) || Number(length) > limit)) throw new PosApiError(413, "POS_PRODUCT_IMAGE_TOO_LARGE", "La imagen no puede superar 5 MB.");
+  const reader = request.body.getReader(), bytes = new Uint8Array(limit);
+  let size = 0;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      if (size + chunk.value.length > limit) {
+        await reader.cancel();
+        throw new PosApiError(413, "POS_PRODUCT_IMAGE_TOO_LARGE", "La imagen no puede superar 5 MB.");
+      }
+      bytes.set(chunk.value, size);
+      size += chunk.value.length;
+    }
+  } finally { reader.releaseLock(); }
+  try {
+    const form = await new Request("https://local.invalid", { method: "POST", headers: { "content-type": type }, body: bytes.buffer.slice(0, size) as ArrayBuffer }).formData();
+    if ([...form.keys()].some(key => key !== "file") || form.getAll("file").length !== 1) throw Error();
+    return form;
+  } catch { throw new PosApiError(400, "POS_PRODUCT_IMAGE_FORM_INVALID", "La carga de imagen no es válida."); }
+}
+
 export async function POST(request: Request) {
   try {
     const requestedBrandSlug = getBrandSlugFromUrl(request);
@@ -43,8 +71,9 @@ export async function POST(request: Request) {
     let formData: FormData;
 
     try {
-      formData = await request.formData();
-    } catch {
+      formData = web ? await boundedWebForm(request) : await request.formData();
+    } catch (error) {
+      if (web && error instanceof PosApiError) throw error;
       throw new PosApiError(
         400,
         "POS_PRODUCT_IMAGE_FORM_INVALID",
@@ -97,12 +126,22 @@ export async function POST(request: Request) {
       );
     }
 
+    let optimized: Buffer | null = null;
+    if (web) {
+      try {
+        optimized = await optimizeWebImage(bytes);
+      } catch {
+        throw new PosApiError(415, "POS_PRODUCT_IMAGE_DECODE_INVALID", "No se pudo procesar la imagen. Usa un archivo válido y sin animación.");
+      }
+    }
+
     // Immutable web namespace: legacy DELETE accepts only three segments and
     // cannot remove photos still referenced by a draft/published web version.
-    const storagePath = `${brand.slug}/${web ? "web/" : ""}${randomUUID()}/${randomUUID()}.${detectedImage.extension}`;
+    const directory = `${brand.slug}/${web ? "web/" : ""}${randomUUID()}`;
+    const originalStoragePath = `${directory}/${randomUUID()}.${detectedImage.extension}`;
     const { error: uploadError } = await admin.storage
       .from(BUCKET_NAME)
-      .upload(storagePath, bytes, {
+      .upload(originalStoragePath, bytes, {
         cacheControl: "3600",
         contentType: detectedImage.mimeType,
         upsert: false,
@@ -116,6 +155,15 @@ export async function POST(request: Request) {
       );
     }
 
+    let storagePath = originalStoragePath;
+    if (optimized) {
+      const derivativePath = `${directory}/${randomUUID()}.webp`;
+      const { error: derivativeError } = await admin.storage.from(BUCKET_NAME).upload(derivativePath, optimized, {
+        cacheControl: "3600", contentType: "image/webp", upsert: false,
+      });
+      if (!derivativeError) storagePath = derivativePath;
+    }
+
     const { data: publicUrlData } = admin.storage
       .from(BUCKET_NAME)
       .getPublicUrl(storagePath);
@@ -124,6 +172,7 @@ export async function POST(request: Request) {
       {
         imageUrl: publicUrlData.publicUrl,
         storagePath,
+        ...(web ? { originalStoragePath, optimized: storagePath !== originalStoragePath } : {}),
       },
       201
     );

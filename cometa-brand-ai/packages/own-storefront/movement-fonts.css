@@ -1,0 +1,8 @@
+/* Anton is distributed under the SIL Open Font License; see /fonts/OFL-Anton.txt. */
+@font-face {
+  font-family: 'Magenta Movimiento';
+  src: url('/fonts/magenta-movimiento-anton.ttf') format('truetype');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}

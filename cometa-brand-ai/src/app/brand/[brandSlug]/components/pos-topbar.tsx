@@ -20,6 +20,8 @@ export function PosTopbar({
   isLoading,
   onOpenNavigation,
   operator,
+  operatorSessionId,
+  operatorDeviceId,
   operatorGateRequired,
   onOperatorAction,
   foodOperational,
@@ -36,6 +38,8 @@ export function PosTopbar({
   isLoading: boolean;
   onOpenNavigation: () => void;
   operator: PosOperator | null;
+  operatorSessionId?: string | null;
+  operatorDeviceId?: string | null;
   operatorGateRequired: boolean;
   onOperatorAction: (action: "switch" | "lock") => Promise<void>;
   foodOperational?: boolean;
@@ -120,7 +124,7 @@ export function PosTopbar({
           ) : null}
 
           {showAdminAction && adminHref ? <Link href={adminHref} className="pos-ui-focus hidden min-h-10 items-center rounded-[var(--pos-radius-sm)] border border-[var(--pos-line)] px-3 text-xs font-semibold text-[var(--pos-text-primary)] sm:inline-flex">Administrar POS</Link> : null}
-          {!foodOperational && user && <PosStoreBell key={brand.slug} brandSlug={brand.slug} />}
+          {!foodOperational && user && <PosStoreBell key={JSON.stringify([brand.slug,user.id,operator?.id??null,operator?.locationId??null,...(['magenta-preview','magenta-fitwear'].includes(brand.slug)?[operatorSessionId??null,operatorDeviceId??null,operator?.role??null,operator?.retailPermissions??null]:[])])} brandSlug={brand.slug} />}
           {!foodOperational && !isRegister ? (
             <Link
               href={buildPosHref(brand.slug, "register")}

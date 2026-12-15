@@ -3,7 +3,9 @@
   "git": {
     "deploymentEnabled": {
       "backup/mac-transfer-20261013-104342": false,
-      "delivery/magenta-20261014": false
+      "delivery/magenta-20261014": false,
+      "fix/magenta-launch-preview": false,
+      "fix/magenta-apertura-acotada-20261215": false
     }
   },
   "crons": [

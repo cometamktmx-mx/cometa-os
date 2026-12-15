@@ -10,13 +10,13 @@ import { PosButton, PosCard, PosInput } from "./pos-ui";
 
 export type PosOperator = { id: string; name: string; role: PosStaffRole; roles?: PosStaffRole[]; locationId: string | null; retailPermissions?: RetailPermission[] | null; retailRole?: RetailRole | null };
 export type PosStaffChoice = PosOperator & { lockedUntil?: string | null; roleLabel?: string };
-export type PosOperatorGateData = { deviceId?: string | null; mode: PosMode; adminMode?: boolean; gateRequired: boolean; firstRun: boolean; canConfigure: boolean; branding: { display_name?: string; logo_url?: string | null; primary_color?: string; secondary_color?: string; accent_color?: string; text_color?: string } | null; locations: { id: string; name: string }[]; staff: PosStaffChoice[]; session: { staff: PosOperator } | null };
+export type PosOperatorGateData = { deviceId?: string | null; mode: PosMode; adminMode?: boolean; gateRequired: boolean; firstRun: boolean; canConfigure: boolean; branding: { display_name?: string; logo_url?: string | null; primary_color?: string; secondary_color?: string; accent_color?: string; text_color?: string } | null; locations: { id: string; name: string }[]; staff: PosStaffChoice[]; session: { id?: string; staff: PosOperator } | null };
 
 export type OperatorAction = "switch" | "lock" | "admin" | "operation";
 export function PosOperatorGate({ brandSlug, fallbackName, children, onOperatorChange, onActionComplete, requireFood = false }: {
   brandSlug: string; fallbackName: string;
   children: ReactNode | ((data: PosOperatorGateData, action: (action: OperatorAction) => Promise<void>) => ReactNode);
-  onOperatorChange: (operator: PosOperator | null, gateRequired: boolean) => void;
+  onOperatorChange: (operator: PosOperator | null, gateRequired: boolean, sessionId?: string | null, deviceId?: string | null) => void;
   onActionComplete?: (action: OperatorAction) => void;
   requireFood?: boolean;
 }) {
@@ -46,7 +46,7 @@ export function PosOperatorGate({ brandSlug, fallbackName, children, onOperatorC
     if(next.mode==="RETAIL" && next.session && retailAdministrative(retailPermissions(next.session.staff),next.session.staff.role) && Date.now()-lastHuman.current>=RETAIL_IDLE_MS) next.session=null;
     setData(next);
     if (next.session || !next.gateRequired) setReadyData(next);
-    onOperatorChange(next.session?.staff || null, next.gateRequired);
+    onOperatorChange(next.session?.staff || null, next.gateRequired, next.session?.id || null, next.deviceId || null);
     return next;
   }, [brandSlug, onOperatorChange, requireFood]);
   const refresh = useCallback(async () => {

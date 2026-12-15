@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const source = fs.readFileSync('src/app/brand/[brandSlug]/pos/online-store/appearance/appearance-preview.ts', 'utf8');
+const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+const sandbox = { exports: {} };
+vm.runInNewContext(js, sandbox);
+const { previewDocument, canEditPreview } = sandbox.exports;
+const draft = { name: 'Borrador', sections: [{ id: 'draft-only' }] };
+const published = { name: 'Publicada', sections: [{ id: 'public-only' }] };
+const record = { draft, published };
+assert.equal(previewDocument(record, false), draft);
+assert.equal(previewDocument(record, true), published);
+assert.notEqual(previewDocument(record, true), draft);
+assert.equal(previewDocument({ draft, published: null }, true), null);
+assert.equal(previewDocument({ draft }, true), null);
+assert.equal(canEditPreview(false), true);
+assert.equal(canEditPreview(true), false);
+console.log('PASS appearance preview: revisions remain distinct, missing publication is unavailable, published view is read-only.');

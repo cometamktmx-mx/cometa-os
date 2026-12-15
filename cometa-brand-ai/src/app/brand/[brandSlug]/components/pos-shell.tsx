@@ -54,6 +54,7 @@ export type PosUser = {
   email: string | null;
   role: "admin" | "client";
   isAdmin: boolean;
+  brandWebRole?: "owner" | "admin" | null;
 };
 
 export type PosBranding = {
@@ -89,6 +90,8 @@ type PosContextValue = {
   profileFamily: PosProfileFamily | null;
   effectiveCapabilities: string[];
   currentOperator: PosOperator | null;
+  operatorSessionId: string | null;
+  operatorDeviceId: string | null;
   branding: PosBranding | null;
   updateBranding: (next: PosBranding | null) => void;
   networkState: "ONLINE" | "OFFLINE" | "SYNCING" | "PENDING" | "SYNC_ERROR";
@@ -155,6 +158,8 @@ export default function PosShell({
   const [isMobileNavigationOpen, setIsMobileNavigationOpen] =
     useState(false);
   const [currentOperator, setCurrentOperator] = useState<PosOperator | null>(null);
+  const [operatorSessionId, setOperatorSessionId] = useState<string | null>(null);
+  const [operatorDeviceId, setOperatorDeviceId] = useState<string | null>(null);
   const [branding, setBranding] = useState<PosBranding | null>(null);
   const [networkState, setNetworkState] = useState<PosContextValue["networkState"]>(() => typeof navigator !== "undefined" && !navigator.onLine ? "OFFLINE" : "ONLINE");
   const lastRevalidation = useRef(0);
@@ -162,8 +167,10 @@ export default function PosShell({
   const revalidationInFlight = useRef<Promise<void> | null>(null);
   const [operatorGateRequired, setOperatorGateRequired] = useState(false);
   const [retryVersion, setRetryVersion] = useState(0);
-  const handleOperatorChange = useCallback((operator: PosOperator | null, required: boolean) => {
+  const handleOperatorChange = useCallback((operator: PosOperator | null, required: boolean, sessionId?: string | null, deviceId?: string | null) => {
     setCurrentOperator(operator);
+    setOperatorSessionId(operator ? sessionId ?? null : null);
+    setOperatorDeviceId(operator ? deviceId ?? null : null);
     setOperatorGateRequired(required);
   }, []);
 
@@ -241,7 +248,10 @@ export default function PosShell({
             email: data.user.email || null,
             role: data.user.role === "admin" ? "admin" : "client",
             isAdmin: Boolean(data.user.isAdmin),
+            brandWebRole: data.membership?.role === "owner" || data.membership?.role === "admin" ? data.membership.role : null,
           });
+        } else {
+          setUser(null);
         }
 
         setLifecycle(data.lifecycle);
@@ -317,7 +327,8 @@ export default function PosShell({
         setBrand({ slug: data.brand.slug, name: data.brand.name || initialBrand.name,
           industry: data.brand.industry || "Comercio", brandId: data.brand.id || null, brandExists: Boolean(data.brand.id) });
         setUser(data.user ? { id: String(data.user.userId || ""), email: data.user.email || null,
-          role: data.user.role === "admin" ? "admin" : "client", isAdmin: Boolean(data.user.isAdmin) } : null);
+          role: data.user.role === "admin" ? "admin" : "client", isAdmin: Boolean(data.user.isAdmin),
+          brandWebRole: data.membership?.role === "owner" || data.membership?.role === "admin" ? data.membership.role : null } : null);
         setLifecycle(data.lifecycle);
         setEffectiveCommercialAccess(data.effectiveCommercialAccess);
         setEffectiveEntitlements(data.effectiveEntitlements.entitlements);
@@ -352,7 +363,7 @@ export default function PosShell({
     const belongsToCurrentBrand = loadedBrandSlug === brandSlug;
     return {
       brand: belongsToCurrentBrand ? brand : initialBrand,
-      user,
+      user: belongsToCurrentBrand ? user : null,
       isLoading,
       loadError,
       lifecycle: belongsToCurrentBrand ? lifecycle : null,
@@ -364,6 +375,8 @@ export default function PosShell({
       profileFamily: belongsToCurrentBrand ? profileFamily : null,
       effectiveCapabilities: belongsToCurrentBrand ? effectiveCapabilities : [],
       currentOperator,
+      operatorSessionId: belongsToCurrentBrand ? operatorSessionId : null,
+      operatorDeviceId: belongsToCurrentBrand ? operatorDeviceId : null,
       branding: belongsToCurrentBrand ? branding : null,
       updateBranding,
       networkState,
@@ -383,6 +396,8 @@ export default function PosShell({
     profileFamily,
     effectiveCapabilities,
     currentOperator,
+    operatorSessionId,
+    operatorDeviceId,
     branding,
     updateBranding,
     networkState,
@@ -391,7 +406,7 @@ export default function PosShell({
   useEffect(() => {
     createClient(); // Register auth/logout and cross-tab cache invalidation.
     const invalidate = (event: Event) => {
-      if (event instanceof CustomEvent && event.detail === "operator") { setCurrentOperator(null); setRetryVersion(value => value + 1); return; }
+      if (event instanceof CustomEvent && event.detail === "operator") { setCurrentOperator(null); setOperatorSessionId(null); setOperatorDeviceId(null); setRetryVersion(value => value + 1); return; }
       bootstrapRevision.current++;
       setCurrentOperator(null); setEffectiveEntitlements([]); setEffectiveCommercialAccess(null);
       setLoadedBrandSlug(null); setUser(null); setLoadError("La sesión operativa cambió. Revalida el acceso para continuar.");
@@ -433,6 +448,8 @@ export default function PosShell({
               pathname={pathname}
               isLoading={isLoading}
               operator={currentOperator}
+              operatorSessionId={operatorSessionId}
+              operatorDeviceId={operatorDeviceId}
               operatorGateRequired={operatorGateRequired}
               foodOperational={false}
               showAdminAction={false}
@@ -444,6 +461,8 @@ export default function PosShell({
                   return;
                 }
                 setCurrentOperator(null);
+                setOperatorSessionId(null);
+                setOperatorDeviceId(null);
                 window.dispatchEvent(new Event("focus"));
               }}
               onOpenNavigation={() =>

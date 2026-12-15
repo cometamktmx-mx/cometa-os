@@ -32,3 +32,21 @@ assert.ok(render({...a,footerDesign:{...footer,wordmark:true,wordmarkText:'Custo
 console.log('PASS persisted design and footer allowlists; editor placeholders never public; wordmark opt-in.');
 
 const {defaultPageLayout}=load('design-contract');const layouts={catalog:defaultPageLayout('catalog'),bag:{...defaultPageLayout('bag'),summary:'below'}};assert.equal(parseAppearance({...a,pageLayouts:layouts},'brand').pageLayouts.bag.summary,'below');assert.throws(()=>parseAppearance({...a,pageLayouts:{catalog:{...layouts.catalog,blocks:layouts.catalog.blocks.map(b=>({...b,enabled:false}))}}},'brand'));assert.ok(render({...a,pageLayouts:layouts}).includes('grid-template-columns:1fr'));console.log('PASS page block order/visibility persistence, mandatory commerce content and bag layout.');
+
+const id1='01234567-89ab-4def-8123-0123456789ab',id2='fedcba98-7654-4321-8123-fedcba987654';
+const videoPath=`brand/web/${id1}/${id2}.mp4`,videoPoster='brand/web/asset/poster.jpg';
+const videoEntry={title:'Video propio',text:'',image:videoPoster,url:'/catalogo',productId:'',videoPath,socialUrl:'https://example.test/reel'};
+const videoDoc={...a,sections:a.sections.map(s=>s.kind==='videos'?{...s,enabled:true,entries:[videoEntry]}:s)};
+const videoRender=(doc,brandSlug,editor=false)=>require('react-dom/server').renderToStaticMarkup(require('react').createElement(load('home').StoreHome,{appearance:doc,products:[],mediaBase:'https://assets.test/',brandSlug,editor,editorSelection:'videos'}));
+assert.match(videoRender(videoDoc,'brand'),new RegExp('src="https://assets\\.test/'+videoPath+'"'));
+assert.match(videoRender(videoDoc,'brand'),/Comprar este look/);
+assert.match(videoRender(videoDoc,'brand'),/Ver publicación/);
+assert.doesNotMatch(videoRender(videoDoc,'other'),/<video/);
+assert.doesNotMatch(videoRender(videoDoc,undefined),/<video/);
+const legacyVideo={...videoDoc,sections:videoDoc.sections.map(s=>s.kind==='videos'?{...s,entries:[{...videoEntry,videoPath:undefined,url:'https://outside.example/video.mp4',socialUrl:''}]}:s)};
+assert.doesNotMatch(videoRender(legacyVideo,'brand'),/<video/);
+assert.doesNotMatch(videoRender(legacyVideo,'brand',true),/src="https:\/\/outside\.example\/video\.mp4"/);
+const ambiguousVideo={...videoDoc,sections:videoDoc.sections.map(s=>s.kind==='videos'?{...s,entries:[{...videoEntry,productId:id1,url:'/catalogo',socialUrl:'https://wa.me/123'}]}:s)};
+const ambiguousMarkup=require('react-dom/server').renderToStaticMarkup(require('react').createElement(load('home').StoreHome,{appearance:ambiguousVideo,products:[{id:id1,name:'P',price:1,currency:'MXN',image:null,soldOut:false}],mediaBase:'https://assets.test/',brandSlug:'brand'}));
+assert.match(ambiguousMarkup,/<video/);assert.doesNotMatch(ambiguousMarkup,/Comprar este look|wa\.me|Ver publicación/);
+console.log('PASS admin video preview: brand-owned source, no unowned or legacy external playback, optional destination and social link.');

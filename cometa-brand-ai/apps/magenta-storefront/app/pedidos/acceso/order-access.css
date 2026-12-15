@@ -1,0 +1,3 @@
+.buyer-order-access{max-width:560px;margin:clamp(36px,7vw,88px) auto;padding:0 24px;color:#321c2a;font:15px/1.6 Arial,sans-serif}
+.buyer-order-access h1{font-family:'Magenta Movimiento',sans-serif;font-size:clamp(36px,5vw,58px);font-weight:400;line-height:1.1;text-transform:uppercase}
+.buyer-order-access form{display:grid;gap:12px}.buyer-order-access label{font-weight:600}.buyer-order-access input{min-height:48px;padding:10px;border:1px solid #b7a9b1;font:inherit}.buyer-order-access button{min-height:48px;border:0;background:#721f4d;color:white;font:inherit;cursor:pointer}.buyer-order-access button:disabled{opacity:.5;cursor:not-allowed}.buyer-order-access :focus-visible{outline:3px solid #bd4a8a;outline-offset:3px}.buyer-order-access a{color:#721f4d}

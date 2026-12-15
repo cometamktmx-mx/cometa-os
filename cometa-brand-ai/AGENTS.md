@@ -266,6 +266,9 @@ No instalar dependencias solamente para ejecutar una comprobación sin autorizac
 
 - No exponer ni copiar secretos desde `.env.local`, archivos de sesión o configuración privada.
 - No incluir credenciales en código, documentación, logs, fixtures o respuestas.
+- En interfaces que puedan mostrar credenciales, sesiones de pago o enlaces de acceso, no emitir árboles de accesibilidad, capturas, URLs completas, errores sin revisar ni nombres o valores arbitrarios de controles. Un secreto puede aparecer en la etiqueta de un botón, no solo en `Value:`; filtrar por campos o patrones conocidos no es suficiente.
+- Obtener el estado de la interfaz sin emitirlo (`getAXState({emit:false})`) y exponer únicamente índices numéricos y booleanos calculados con una lista cerrada de etiquetas exactas; si una etiqueta es desconocida o aparece más de una vez, no devolver un índice. `scripts/cua-safe-observation.mjs` muestra un ejemplo comprobado con datos sintéticos. Las API de selección de aplicación o pestaña pueden emitir el estado inicial automáticamente: iniciarlas desde una pantalla neutra y no abrir con ellas una pantalla con secretos visibles. No usar capturas en esa pantalla.
+- El usuario introduce y confirma directamente las credenciales. No capturarlas, imprimirlas ni pasarlas como argumentos. Si el estado seguro no permite continuar, devolver el control al usuario. Estas reglas son un procedimiento del repositorio: no modifican ni garantizan el filtrado de la herramienta de interfaz del proveedor.
 - No enviar mensajes, publicar contenido, disparar agentes, ejecutar crons ni llamar mutaciones externas durante una inspección o prueba local sin autorización.
 - No ejecutar migraciones, cambios de schema o modificaciones de datos salvo solicitud explícita.
 - Para criptografía y tokens de WhatsApp, reutilizar los mecanismos existentes; no degradar cifrado ni almacenamiento.

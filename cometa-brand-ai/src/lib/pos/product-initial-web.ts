@@ -21,11 +21,18 @@ export async function publishInitialProductWeb(context: PosRequestContext, produ
   const bucket = context.admin.storage.from("pos-products");
   const base = bucket.getPublicUrl("").data.publicUrl;
   const shared = new Map<string, string>();
-  async function media(value: unknown): Promise<string | null> {
+  function ownedKey(value: unknown): string | null {
     if (typeof value !== "string" || !value.startsWith(base)) return null;
-    const key = decodeURIComponent(value.slice(base.length)).replace(/^\//, "");
+    let key: string;
+    try { key = decodeURIComponent(value.slice(base.length)).replace(/^\//, ""); } catch { return null; }
     const slug = context.brand.slug;
     if (!key.startsWith(slug + "/") || key.includes("..") || !/^[a-z0-9-]+\/(?:web\/)?[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp)$/.test(key)) return null;
+    return key;
+  }
+  async function media(value: unknown): Promise<string | null> {
+    const key = ownedKey(value);
+    if (!key) return null;
+    const slug = context.brand.slug;
     if (key.startsWith(slug + "/web/")) return key;
     if (shared.has(key)) return shared.get(key) ?? null;
     // Freeze legacy mutable POS photos into the existing immutable web namespace.
@@ -38,18 +45,37 @@ export async function publishInitialProductWeb(context: PosRequestContext, produ
     shared.set(key, target); return target;
   }
   const doc = emptyWebContent();
-  const cover = await media(product.data.image_url);
-  const gallery: string[] = [];
-  const configured: unknown = product.data.configuration?.initialWebPhotos;
-  if (Array.isArray(configured)) for (const value of configured.slice(0, 11)) { const photo = await media(value); if (photo) gallery.push(photo); }
   const groups = new Map<string, typeof variants.data>();
   for (const variant of variants.data) {
-    const color = variant.attributes?.color ?? variant.attributes?.colour ?? "";
+    const entries = Object.entries(variant.attributes ?? {}).filter(([key]) => ["color", "colour"].includes(key.trim().toLowerCase()));
+    // Contradictory attributes are not evidence for a specific color.
+    const values = [...new Set(entries.map(([, value]) => value).filter((value): value is string => typeof value === "string" && !!value))];
+    const color = values.length === 1 ? values[0] : "";
     const name = typeof color === "string" ? color.slice(0, 80) : "";
     groups.set(name, [...(groups.get(name) ?? []), variant]);
   }
+  // Generic product photographs cannot be attributed to one of several colors.
+  // A variant photograph reused by distinct color groups is ambiguous as well.
+  const owners = new Map<string, Set<string>>();
+  for (const [name, members] of groups) for (const variant of members) {
+    const key = ownedKey(variant.image_url);
+    if (!key) continue;
+    const names = owners.get(key) ?? new Set<string>();
+    names.add(name); owners.set(key, names);
+  }
+  let cover: string | null = null;
+  const gallery: string[] = [];
+  const soleName = groups.size === 1 ? groups.keys().next().value : undefined;
+  if (groups.size === 1 && (soleName || variants.data.length === 1)) {
+    cover = await media(product.data.image_url);
+    const configured: unknown = product.data.configuration?.initialWebPhotos;
+    if (Array.isArray(configured)) for (const value of configured.slice(0, 11)) { const photo = await media(value); if (photo) gallery.push(photo); }
+  }
   for (const [name, members] of groups) {
-    const photos = [...new Set([cover, ...await Promise.all(members.map(v => media(v.image_url))), ...gallery].filter((p): p is string => !!p))].slice(0, 12);
+    const unknownPhotos = new Set(members.map(v => ownedKey(v.image_url)));
+    const safeUnknown = !!name || members.length === 1 || (unknownPhotos.size === 1 && !unknownPhotos.has(null));
+    const owned = safeUnknown ? members.filter(v => { const key = ownedKey(v.image_url); return key && owners.get(key)?.size === 1; }) : [];
+    const photos = [...new Set([...await Promise.all(owned.map(v => media(v.image_url))), cover, ...gallery].filter((p): p is string => !!p))].slice(0, 12);
     doc.colors.push({ id: randomUUID(), name, variantIds: members.map(v => v.id), hex: "", swatchPath: "", photos: photos.map(path => ({ path, alt: "" })) });
   }
   if (product.data.description) doc.details.push({ id: randomUUID(), title: "Descripción", content: String(product.data.description).slice(0, 8000), enabled: true, open: true });

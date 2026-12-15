@@ -20,12 +20,20 @@ const server = { PosApiError, uuidValue: value => value, requiredText: value => 
 const rbac = load("src/lib/pos/rbac.ts");
 const roles = load("src/lib/pos/staff-shared.ts");
 const policies = load("src/lib/pos/mutation-policy.ts");
+const retail = load("src/lib/pos/retail-permissions.ts");
 function mutationFixture() {
-  const f = { mode: "RESTAURANT", role: "ADMIN", adminMode: true, entitlement: true, calls: [],
+  const f = { mode: "RESTAURANT", role: "ADMIN", retailPermissions: null, adminMode: true, entitlement: true, calls: [],
     context: { brand: { slug: "a" }, user: { userId: "host", isAdmin: false }, membership: rbac.resolvePosMembership({ user_id: "host", brand_slug: "a", access_role: "owner", status: "active" }) } };
   f.guard = load("src/lib/pos/mutation-access.ts", { "server-only": {}, "./server": server, "./rbac": rbac, "./staff-shared": roles, "./mutation-policy": policies,
     "./access": { requirePosOperationalAccess: async input => { f.calls.push(input); if (!f.entitlement) throw new PosApiError(403, "POS_ENTITLEMENT_REQUIRED"); return f.context; } },
-    "./staff-server": { getPosMode: async () => f.mode, getStaffSession: async () => f.role ? { staff: { id: "local", role: f.role, roles: [f.role] } } : null, isStaffAdminMode: async () => f.adminMode },
+    "./staff-server": { getPosMode: async () => f.mode, getStaffSession: async () => f.role ? { staff: { id: "local", role: f.role, roles: [f.role], retailPermissions: f.retailPermissions } } : null, isStaffAdminMode: async () => f.adminMode,
+      requireRetailPermission: async (_context, permission) => {
+        if (f.mode !== "RETAIL") return null;
+        if (!f.role) throw new PosApiError(401, "POS_STAFF_SESSION_REQUIRED");
+        const staff = { id: "local", role: f.role, retailPermissions: f.retailPermissions };
+        if (!retail.retailPermissions(staff).includes(permission)) throw new PosApiError(403, "POS_STAFF_PERMISSION_REQUIRED");
+        return { staff };
+      } },
     "./device-server": { assertDeviceLocation: (context, location) => { if (context.device && context.device.locationId !== location) throw new PosApiError(403, "POS_DEVICE_LOCATION_FORBIDDEN"); } },
   });
   return f;
@@ -47,12 +55,15 @@ test("every mutation enforces entitlement, verified operator role and administra
     if (policy.adminMode) await assert.rejects(() => f.guard.requirePosMutationAccess({ brandSlug: "a", operation }), { code: "POS_ADMIN_OPERATOR_REQUIRED" });
   }
 });
-test("Retail host RBAC is enforced and enrolled Retail also requires PIN session", async () => {
+test("Retail requires host RBAC, operator session and the requested operator permission", async () => {
   const f = mutationFixture(); f.mode = "RETAIL"; f.role = null;
-  await f.guard.requirePosMutationAccess({ brandSlug: "a", operation: "sale.create" });
+  await assert.rejects(() => f.guard.requirePosMutationAccess({ brandSlug: "a", operation: "sale.create" }), { code: "POS_STAFF_SESSION_REQUIRED" });
   f.context.device = { locationId: "branch" };
   await assert.rejects(() => f.guard.requirePosMutationAccess({ brandSlug: "a", operation: "sale.create" }), { status: 401 });
   f.role = "CASHIER";
+  f.retailPermissions = ["PRODUCTS_READ"];
+  await assert.rejects(() => f.guard.requirePosMutationAccess({ brandSlug: "a", operation: "sale.create" }), { code: "POS_STAFF_PERMISSION_REQUIRED" });
+  f.retailPermissions = ["PRODUCTS_READ", "SELL"];
   await f.guard.requirePosMutationAccess({ brandSlug: "a", operation: "sale.create" });
   f.context.membership = rbac.resolvePosMembership({ user_id: "host", brand_slug: "a", access_role: "viewer", status: "active" });
   await assert.rejects(() => f.guard.requirePosMutationAccess({ brandSlug: "a", operation: "sale.create" }), { code: "POS_PERMISSION_REQUIRED" });

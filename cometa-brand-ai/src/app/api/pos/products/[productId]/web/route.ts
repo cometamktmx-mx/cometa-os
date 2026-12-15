@@ -1,7 +1,7 @@
 import { requirePosOperationalAccess } from "@/lib/pos/access";
 import { requirePosMutationAccess } from "@/lib/pos/mutation-access";
 import { getBrandSlugFromUrl, handlePosError, ok, PosApiError, uuidValue } from "@/lib/pos/server";
-import { assertWebAdministrator, readProductWeb } from "@/lib/pos/product-web";
+import { assertWebAdministrator, readProductWeb, readRelatedChoices } from "@/lib/pos/product-web";
 import { parseWebContent } from "@/lib/pos/product-web-contract";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ productId: string }> };
@@ -15,9 +15,9 @@ export async function GET(request: Request, route: Context) {
     if (url.searchParams.has("search")) {
       const search = (url.searchParams.get("search") ?? "").trim();
       if (search.length > 100) throw new PosApiError(400, "POS_VALIDATION_ERROR", "Búsqueda demasiado larga.");
-      const { data, error } = await context.admin.from("pos_products").select("id,name").eq("brand_slug", context.brand.slug).eq("active", true).ilike("name", `%${search.replace(/[%_]/g, "")}%`).order("name").order("id").limit(30);
+      const { data, error } = await context.admin.from("pos_products").select("id,name").eq("brand_slug", context.brand.slug).eq("brand_id",context.brand.id).eq("active", true).ilike("name", `%${search.replace(/[%_]/g, "")}%`).order("name").order("id").limit(30);
       if (error) throw new PosApiError(503, "POS_WEB_LOOKUP_FAILED", "No se pudieron buscar los productos.");
-      return ok({ products: (data ?? []).filter(p => p.id !== id) });
+      return ok({ products: await readRelatedChoices(context,(data ?? []).filter(p => p.id !== id)) });
     }
     return ok(await readProductWeb(context, id, uuidValue(url.searchParams.get("locationId"), "locationId")));
   } catch (e) { return handlePosError(e); }

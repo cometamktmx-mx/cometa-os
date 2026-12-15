@@ -12,8 +12,25 @@ export type WebContent = {
   wholesale: { enabled: boolean; title: string; content: string };
 };
 export type WebVariant = { id: string; name: string; attributes: Record<string, unknown>; price: number; available: number; active: boolean };
-export type WebCatalog = { id: string; name: string; brandName: string; currency: string | null; variants: WebVariant[] };
+export type WebRelated = { id: string; name: string; card?: import("../../../packages/own-storefront/contract").ProductCard };
+export type WebCatalog = { id: string; name: string; brandName: string; currency: string | null; variants: WebVariant[]; generalImageUrl?: string | null; mediaBase?: string; publicAvailability?: Record<string, boolean | null>; publicCurrency?: string | null; productConfig?: import("../../../packages/own-storefront/product-contract").ProductConfig; factoryInfo?: import("../../../packages/own-storefront/factory-info").FactoryProductInfo; previewError?: string };
 export type WebRecord = { revision: number; draft: WebContent; published: WebContent | null; publishedRevision: number | null };
+/** Only display a POS image belonging to this brand in this Supabase bucket. */
+export function generalProductImageUrl(value: unknown, brandSlug: string, bucketPublicUrl: string): string | null {
+  if (typeof value !== "string" || !value || !bucketPublicUrl) return null;
+  try {
+    const image = new URL(value), bucket = new URL(bucketPublicUrl);
+    const prefix = `${bucket.pathname.replace(/\/+$/, "")}/`;
+    if (image.origin !== bucket.origin || image.username || image.password || image.search || image.hash || !image.pathname.startsWith(prefix)) return null;
+    const segments = image.pathname.slice(prefix.length).split("/");
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    if (segments[0] !== brandSlug) return null;
+    const parts = segments.slice(1);
+    if (parts[0] === "web") parts.shift();
+    if (parts.length !== 2 || !uuid.test(parts[0]) || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|jpeg|png|webp)$/i.test(parts[1])) return null;
+    return image.href;
+  } catch { return null; }
+}
 export const emptyWebContent = (): WebContent => ({ colors: [], benefits: [], details: [], guide: { content: "", columns: [], rows: [], imagePath: "" }, relatedIds: [], wholesale: { enabled: false, title: "", content: "" } });
 export function webPhotos(content: WebContent, colorId: string): WebPhoto[] {
   return content.colors.find(c => c.id === colorId)?.photos ?? [];
