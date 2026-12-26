@@ -63,6 +63,11 @@ export async function POST(request:Request){try{
   if(!location)throw new PosApiError(400,"POS_VALIDATION_ERROR","Selecciona sucursal.");
   const r=await c.admin.rpc("pos_retail_order_quote_customer_v1",{p_brand:c.brand.slug,p_location:location,p_items:body.items,p_allow_empty:true,p_customer:uuidValue(body.customer_id,"customer_id",false)});dbError(r.error);return ok({quote:r.data});
  }
+ if(action==="sale-quote"){
+  if(c.brand.slug!=="magenta-fitwear")throw new PosApiError(400,"POS_VALIDATION_ERROR","Acción no disponible para este negocio.");
+  if(!location)throw new PosApiError(400,"POS_VALIDATION_ERROR","Selecciona sucursal.");
+  const r=await c.admin.rpc("pos_retail_sale_quote_v1",{p_brand:c.brand.slug,p_location:location,p_items:body.items,p_customer:uuidValue(body.customer_id,"customer_id",false)});dbError(r.error);return ok({quote:r.data});
+ }
  const id=uuidValue(body.id,"id"),requestKey=uuidValue(body.request_key,"request_key");
  const found=await c.admin.from("pos_retail_orders").select("location_id,state").eq("id",id).eq("brand_slug",c.brand.slug).maybeSingle();dbError(found.error);
  if(found.data&&((c.device&&found.data.location_id!==c.device.locationId)||(staff.locationId&&found.data.location_id!==staff.locationId)))throw new PosApiError(403,"POS_PERMISSION_REQUIRED","Pedido de otra sucursal.");

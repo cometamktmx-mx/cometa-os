@@ -1017,11 +1017,14 @@ export default function PosRegisterPage() {
     if(isFoodProfile(profileCode)||!cart.length||!selectedLocation?.id)return;
     let active=true;
     const timer=setTimeout(()=>{
-      void apiRequest<{ok:true;quote:RetailQuote}>(`/api/pos/retail-orders?brandSlug=${encodeURIComponent(brand.slug)}`,{method:"POST",body:JSON.stringify({action:"quote",location_id:selectedLocation.id,customer_id:selectedCustomerId||null,items:quoteItems})}).then(result=>{if(active){setRetailQuote({key:quoteKey,quote:result.quote});setQuoteError("");notifyFactory(result.quote);}}).catch(e=>{if(active)setQuoteError(e instanceof Error?e.message:"No se pudo validar el precio.");});
+      void apiRequest<{ok:true;quote:RetailQuote}>(`/api/pos/retail-orders?brandSlug=${encodeURIComponent(brand.slug)}`,{method:"POST",body:JSON.stringify({action:brand.slug==="magenta-fitwear"?"sale-quote":"quote",location_id:selectedLocation.id,customer_id:selectedCustomerId||null,items:quoteItems})}).then(result=>{if(active){setRetailQuote({key:quoteKey,quote:result.quote});setQuoteError("");notifyFactory(result.quote);}}).catch(e=>{if(active)setQuoteError(e instanceof Error?e.message:"No se pudo validar el precio.");});
     },200);
     return()=>{active=false;clearTimeout(timer);};
   },[brand.slug,selectedLocation?.id,selectedCustomerId,quoteItems,quoteKey,profileCode,cart.length]);
   const currentQuote=retailQuote?.key===quoteKey?retailQuote.quote:null;
+  const factoryDiscount=brand.slug==="magenta-fitwear"&&currentQuote?.pricing_mode==="per_piece_discount"
+    ? currentQuote.items.reduce((cents,line)=>cents+Math.round(Number(line.bulk_discount_amount||0)*100),0)/100
+    : 0;
   function notifyFactory(currentQuote:RetailQuote){if(!currentQuote.wholesale_enabled)return;const seen=new Set<string>();const messages:string[]=[];for(const line of currentQuote.items){if(seen.has(line.product_id))continue;seen.add(line.product_id);const before=factoryState.current.get(line.product_id);if(line.factory_applied&&!before)messages.push(line.product_name+": precio de fábrica aplicado");else if(before&&!line.factory_applied)messages.push(line.product_name+": precio regular por cantidad");factoryState.current.set(line.product_id,line.factory_applied);}if(messages.length)setNotice(messages.join(" · "));}
   useEffect(()=>{if(!cart.length)factoryState.current.clear();},[cart.length]);
   useEffect(()=>{if(!notice||isFoodProfile(profileCode))return;const timer=setTimeout(()=>setNotice(null),2800);return()=>clearTimeout(timer);},[notice,profileCode]);
@@ -1649,7 +1652,7 @@ export default function PosRegisterPage() {
   async function confirmCustomerPricing(customerId: string) {
     if (isFoodProfile(profileCode) || !cart.length || !selectedLocation) return true;
     try {
-      const result = await apiRequest<{ok:true;quote:RetailQuote}>(`/api/pos/retail-orders?brandSlug=${encodeURIComponent(brand.slug)}`, {method:"POST",body:JSON.stringify({action:"quote",location_id:selectedLocation.id,customer_id:customerId||null,items:quoteItems})});
+      const result = await apiRequest<{ok:true;quote:RetailQuote}>(`/api/pos/retail-orders?brandSlug=${encodeURIComponent(brand.slug)}`, {method:"POST",body:JSON.stringify({action:brand.slug==="magenta-fitwear"?"sale-quote":"quote",location_id:selectedLocation.id,customer_id:customerId||null,items:quoteItems})});
       if (currentQuote && JSON.stringify(result.quote)!==JSON.stringify(currentQuote) && !window.confirm(`Al cambiar el cliente se recalculan los precios: ${currentQuote.total.toFixed(2)} → ${result.quote.total.toFixed(2)} ${result.quote.currency}. ¿Aceptar el recálculo?`)) return false;
       return true;
     } catch (error) {setError(error instanceof Error?error.message:"No se pudo validar el precio del cliente.");return false;}
@@ -2469,6 +2472,7 @@ export default function PosRegisterPage() {
           validating={!isFoodProfile(profileCode)&&cart.length>0&&!currentQuote}
           totals={totals}
           baseTotals={baseTotals}
+          factoryDiscount={factoryDiscount}
           currency={currency}
           unitMap={unitMap}
           selectedCustomer={
@@ -2546,6 +2550,7 @@ export default function PosRegisterPage() {
       {isPaymentOpen ? (
         <PaymentModal
           totals={totals}
+          factoryDiscount={factoryDiscount}
           currency={currency}
           isSplitPayment={isSplitPayment}
           splitPayments={splitPayments}
@@ -2974,6 +2979,7 @@ function CartPanel({
   cart,
   totals,
   baseTotals,
+  factoryDiscount,
   currency,
   unitMap,
   selectedCustomer,
@@ -3000,6 +3006,7 @@ function CartPanel({
   cart: CartItem[];
   totals: SaleTotals;
   baseTotals: SaleTotals;
+  factoryDiscount: number;
   currency: string;
   unitMap: Map<
     string,
@@ -3403,11 +3410,12 @@ function CartPanel({
         <TotalLine
           label="Descuentos existentes"
           value={formatMoney(
-            baseTotals.discount,
+            Math.max(0,baseTotals.discount-factoryDiscount),
             currency
           )}
           muted
         />
+        {factoryDiscount > 0 ? <TotalLine label="Descuento de fábrica" value={`-${formatMoney(factoryDiscount,currency)}`} muted /> : null}
         {loyaltyDiscount > 0 ? (
           <TotalLine
             label="Fidelización"
@@ -3676,6 +3684,7 @@ function CustomerPickerModal({
 
 function PaymentModal({
   totals,
+  factoryDiscount,
   currency,
   isSplitPayment,
   splitPayments,
@@ -3707,6 +3716,7 @@ function PaymentModal({
   onComplete,
 }: {
   totals: SaleTotals;
+  factoryDiscount: number;
   currency: string;
   isSplitPayment: boolean;
   splitPayments: SplitPaymentLine[];
@@ -3771,6 +3781,7 @@ function PaymentModal({
       title={`Cobrar ${formatMoney(totals.total, currency)}`}
       description={`${totals.articleCount} artículos en la venta`}
     >
+      {factoryDiscount > 0 ? <div className="mb-4"><TotalLine label="Descuento de fábrica" value={`-${formatMoney(factoryDiscount,currency)}`} muted /></div> : null}
       {error ? (
         <p
           role="alert"
